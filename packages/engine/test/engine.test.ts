@@ -100,3 +100,19 @@ describe('regra das 5 carroças', () => {
     expect(found).toBeGreaterThan(0);
   });
 });
+
+describe('variação: valor das 5 carroças', () => {
+  for (const v of [0, 2] as const) {
+    it(`fiveDoubles = ${v}`, () => {
+      for (let seed = 1; seed <= 4000; seed++) {
+        const probe = createGame({ ...DEFAULT_CONFIG, rounds: 3 }, bots(4), seeded(seed));
+        if (probe.lastResult?.kind !== 'cinco-carrocas') continue;
+        const g = createGame({ ...DEFAULT_CONFIG, rounds: 3, fiveDoubles: v }, bots(4), seeded(seed));
+        if (v === 0) { expect(g.status).toBe('playing'); expect(g.lastResult).toBeNull(); }
+        else { expect(g.lastResult?.points).toBe(2); }
+        return;
+      }
+      throw new Error('nenhum sorteio com 5 carroças');
+    });
+  }
+});

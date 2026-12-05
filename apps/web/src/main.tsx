@@ -5,6 +5,7 @@ import { Lobby, type LobbyResult, type OnlineRequest } from './components/Lobby'
 import { Table } from './components/Table';
 import { WaitingRoom } from './components/WaitingRoom';
 import { onlineCtrl, useLocalCtrl, useRoom } from './controller';
+import { ConsentBanner } from './components/ConsentBanner';
 import './styles.css';
 
 import { SERVER_URL, playerToken } from './player';
@@ -108,4 +109,4 @@ function App() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(<><App /><ConsentBanner /></>);

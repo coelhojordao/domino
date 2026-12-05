@@ -34,6 +34,7 @@ function sanitizeConfig(c: Partial<GameConfig> = {}): GameConfig {
     rounds: Math.min(50, Math.max(1, Math.floor(Number(c.rounds) || DEFAULT_CONFIG.rounds))),
     turnSeconds: [0, 10, 20, 30].includes(Number(c.turnSeconds)) ? Number(c.turnSeconds) : 20,
     pauseSeconds: [0, 3, 5, 10].includes(Number(c.pauseSeconds)) ? Number(c.pauseSeconds) : 5,
+    fiveDoubles: c.fiveDoubles === 0 || c.fiveDoubles === 2 ? c.fiveDoubles : 4,
   };
 }
 

@@ -91,7 +91,7 @@ export function startRound(state: GameState, rng: Rng = Math.random) {
   }
 
   // Regra das 5 carroças: só olha a mão depois de distribuir (a distribuição não muda).
-  const lucky = state.seats.findIndex((s) => s.hand.filter(isDouble).length >= 5);
+  const lucky = state.config.fiveDoubles === 0 ? -1 : state.seats.findIndex((s) => s.hand.filter(isDouble).length >= 5);
   if (lucky >= 0) finishRound(state, { seat: lucky, kind: 'cinco-carrocas' });
 }
 
@@ -212,7 +212,7 @@ function finishRound(state: GameState, batida: { seat: number; kind: BatidaKind 
   if (batida) {
     const winnerTeam = state.seats[batida.seat].team;
     const points = state.config.scoring === 'batidas'
-      ? BATIDA_POINTS[batida.kind]
+      ? (batida.kind === 'cinco-carrocas' ? (state.config.fiveDoubles ?? 4) : BATIDA_POINTS[batida.kind])
       : teamPips.reduce((s, p, t) => (t === winnerTeam ? s : s + p), 0);
     result = { winnerTeam, winnerSeat: batida.seat, kind: batida.kind, points, remaining };
   } else {

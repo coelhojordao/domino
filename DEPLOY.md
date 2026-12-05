@@ -101,3 +101,31 @@ Tudo que você enviar com `git push` para a `main` é publicado sozinho nos dois
 - O projeto `domino` fica no Neon, região São Paulo. As tabelas já foram criadas; o esquema está em `apps/server/schema.sql`.
 - A senha do banco fica só em `apps/server/.env`, que **não vai para o GitHub** (está no `.gitignore`). No Render, ela entra como variável de ambiente.
 - Se a senha vazar, gere outra no painel do Neon (Roles → Reset password) e atualize o `.env` e o Render.
+
+## Anúncios (Google AdSense + H5 Games Ads)
+
+O jogo já está pronto para anúncios. Tudo fica desligado até você preencher as variáveis abaixo na **Cloudflare Pages → Settings → Environment variables** e fazer um novo deploy.
+
+| Variável | O que é |
+|---|---|
+| `VITE_SITE_URL` | Endereço público do site, sem barra no final (ex.: `https://dominoonline.com.br`). Gera sitemap e links canônicos. |
+| `VITE_CONTACT_EMAIL` | E-mail que aparece em Privacidade e Termos. **Obrigatório antes de pedir o AdSense.** |
+| `VITE_OWNER_NAME` | Responsável pelo site (padrão: Jordão). |
+| `VITE_ADSENSE_CLIENT` | Seu código de editor, `ca-pub-...`. Também gera o `ads.txt` sozinho. |
+| `VITE_AD_SLOT_BANNER` / `_BOX` / `_SIDE` | IDs dos blocos de anúncio criados no AdSense (lobby, entre rodadas e lateral). |
+| `VITE_ADS_TEST` | `1` liga o modo de teste do H5 Games Ads. Deixe vazio em produção. |
+
+### Passo a passo para aprovação
+1. Publique o site com `VITE_SITE_URL` e `VITE_CONTACT_EMAIL` preenchidos. O ideal é usar um **domínio próprio**, porque o AdSense costuma recusar subdomínios como `pages.dev`.
+2. Em adsense.google.com, adicione o site, coloque o `ca-pub-...` em `VITE_ADSENSE_CLIENT` e publique de novo. Isso coloca o código e o `ads.txt` no ar.
+3. Envie o site para revisão. As páginas **Regras**, **Privacidade** e **Termos** são o conteúdo que o Google analisa.
+4. Depois de aprovado, crie 3 blocos de anúncio "Display" (banner, quadrado e vertical) e preencha os `VITE_AD_SLOT_*`.
+5. Para o anúncio **entre rodadas** e o **bônus de moedas (recompensado)**, peça a entrada no programa **H5 Games Ads** pelo formulário do AdSense. Até lá o bônus continua com a espera de 5 segundos.
+6. Em **AdSense → Privacidade e mensagens**, ative a mensagem de consentimento do Google para visitantes da Europa/Reino Unido. O aviso do próprio jogo cobre a LGPD no Brasil.
+
+### Onde os anúncios aparecem
+- **Lobby:** banner no topo.
+- **Fim de rodada e de partida:** bloco no resumo e anúncio de tela cheia ao clicar em "Próxima rodada" ou "Voltar ao menu". O Google limita a no máximo 1 a cada 2 minutos.
+- **PC:** bloco lateral abaixo do chat.
+- **Loja:** anúncio recompensado opcional (+20 moedas, até 5 por dia).
+- **Nunca durante a jogada.**

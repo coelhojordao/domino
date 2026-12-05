@@ -16,6 +16,8 @@ export interface GameConfig {
   turnSeconds: number;
   /** Pausa entre rodadas em segundos (0 = só avança quando todos clicarem em "Próxima"). */
   pauseSeconds: number;
+  /** Regra das 5 carroças na mão: 0 = desligada; senão, quantos pontos vale. */
+  fiveDoubles?: 0 | 2 | 4;
 }
 
 export const DEFAULT_CONFIG: GameConfig = {
@@ -25,6 +27,7 @@ export const DEFAULT_CONFIG: GameConfig = {
   rounds: 10,
   turnSeconds: 20,
   pauseSeconds: 5,
+  fiveDoubles: 4,
 };
 
 export interface PlayerSeat {

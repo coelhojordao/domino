@@ -144,6 +144,13 @@ export function Lobby({ onPlay, onOnline, error }: {
           ]} />
           <small>Conta depois do efeito da batida. "Próxima rodada" pula a espera (online, quando todos clicarem).</small>
         </div>
+        <div className="field">
+          <span>5 carroças na mão</span>
+          <Seg<number> value={config.fiveDoubles ?? 4} onChange={(v) => set({ fiveDoubles: v as 0 | 2 | 4 })} options={[
+            { v: 4, label: 'Ganha · 4 pts' }, { v: 2, label: 'Ganha · 2 pts' }, { v: 0, label: 'Desligada' },
+          ]} />
+          <small>Quem recebe 5 ou mais carroças ganha a rodada na hora. Vale nas salas privadas e contra bots.</small>
+        </div>
       </section>
 
       <section className="modes">
@@ -171,7 +178,8 @@ export function Lobby({ onPlay, onOnline, error }: {
       </section>
 
       <footer className="foot">
-        <a href="#">Regras</a> · <a href="#">Privacidade</a> · <a href="#">Termos</a>
+        <a href="regras.html">Regras do dominó</a> · <a href="privacidade.html">Privacidade</a> · <a href="termos.html">Termos de uso</a>
+        {' · '}<button className="link" onClick={() => { try { localStorage.removeItem('consent'); } catch { /* */ } location.reload(); }}>Cookies</button>
       </footer>
     </div>
   );

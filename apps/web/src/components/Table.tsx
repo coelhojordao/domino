@@ -12,6 +12,7 @@ import { sfx } from '../sound';
 import { voiceFx, resultSpeech } from '../voice';
 import { BatidaFx } from './BatidaFx';
 import { avatarEmoji } from '@domino/engine';
+import { interstitial } from '../ads';
 
 const KIND_LABEL: Record<string, string> = {
   simples: 'Batida simples', carroca: 'Batida de carroça', 'la-e-lo': 'Lá-e-lô!', cruzada: 'Cruzada!!', trancado: 'Jogo trancado', 'cinco-carrocas': '5 carroças na mão!',
@@ -358,13 +359,13 @@ export function Table({ ctrl, onExit, roomCode }: { ctrl: GameCtrl; onExit: () =
               <div className="row-btns">
                 {ctrl.onRematch && <button className="btn-play" onClick={ctrl.onRematch}>Revanche</button>}
                 {roomCode && <button className="btn-ghost" onClick={() => { void navigator.clipboard?.writeText(`${location.origin}${location.pathname}?sala=${roomCode}`).catch(() => {}); }}>Copiar convite</button>}
-                <button className={ctrl.onRematch ? 'btn-ghost' : 'btn-play'} onClick={onExit}>Voltar ao menu</button>
+                <button className={ctrl.onRematch ? 'btn-ghost' : 'btn-play'} onClick={() => { interstitial('fim-de-partida'); onExit(); }}>Voltar ao menu</button>
               </div>
             ) : (
               <>
                 {iAmReady
                   ? <div className="next-in">Pronto! Esperando {ctrl.humanSeats.filter((i) => !ctrl.readySeats.includes(i)).length} jogador(es)…</div>
-                  : <button className="btn-play" onClick={continueRound ?? ctrl.ready} autoFocus>Próxima rodada</button>}
+                  : <button className="btn-play" onClick={() => { interstitial('entre-rodadas'); (continueRound ?? ctrl.ready)?.(); }} autoFocus>Próxima rodada</button>}
                 {nextAt && (
                   <>
                     <div className="next-bar"><div style={{ width: `${Math.max(0, Math.min(100, ((nextAt - now) / nextTotal) * 100))}%` }} /></div>

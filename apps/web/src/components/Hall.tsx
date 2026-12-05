@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CATALOG, avatarEmoji, levelFromXp, REWARDS, type ItemSlot } from '@domino/engine';
 import { api, type Profile, type Ranking } from '../player';
+import { rewarded } from '../ads';
 import { Icon } from './Icon';
 import { Tile } from './Tile';
 import { AdSlot } from './AdSlot';
@@ -114,8 +115,11 @@ function ShopTab({ p, buy, equip, adReward }: {
     } finally { setBusy(null); }
   };
 
-  // Enquanto a rede de anúncios não estiver aprovada, o "anúncio" é um bônus com 5s de espera.
-  const watchAd = () => {
+  // Anúncio recompensado do Google; sem anúncios configurados, vira um bônus com 5s de espera.
+  const watchAd = async () => {
+    const r = await rewarded();
+    if (r === true) { void act('ad', adReward, `+${REWARDS.adCoins} moedas! Obrigado por apoiar o jogo.`); return; }
+    if (r === false) { setMsg('O anúncio foi fechado antes do fim, então não deu o bônus.'); return; }
     setAdRunning(5);
     const i = setInterval(() => setAdRunning((s) => {
       if (s <= 1) { clearInterval(i); void act('ad', adReward, `+${REWARDS.adCoins} moedas!`); return 0; }
