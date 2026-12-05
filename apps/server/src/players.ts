@@ -1,7 +1,11 @@
 import { createHash } from 'node:crypto';
 import postgres from 'postgres';
 import { OAuth2Client } from 'google-auth-library';
-import { catalogItem, levelFromXp, rankingPoints, REWARDS, type ItemSlot } from '@domino/engine';
+import {
+  catalogItem, levelFromXp, rankingPoints, REWARDS, DAILY_REWARDS, missionsForDay, MISSIONS,
+  type ItemSlot, type MatchFacts,
+} from '@domino/engine';
+import { censor, cleanNickname } from './moderation';
 
 /**
  * Jogadores, estatísticas, loja e ranking semanal (Postgres no Neon).
@@ -14,7 +18,11 @@ export const dbEnabled = !!sql;
 /** O navegador guarda um token secreto aleatório; no banco fica só o hash dele. */
 const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
 const validToken = (t: unknown): t is string => typeof t === 'string' && t.length >= 20 && t.length <= 100;
-const cleanNick = (n: unknown) => String(n ?? '').replace(/[<>]/g, '').trim().slice(0, 16);
+const cleanNick = (n: unknown) => { const v = String(n ?? '').replace(/[<>]/g, '').trim().slice(0, 16); return v ? cleanNickname(v) : ''; };
+
+/** Data de hoje no horário de Brasília (AAAA-MM-DD): vira o dia do bônus e das missões. */
+export const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+const yesterday = () => new Date(Date.now() - 86_400_000).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
 
 // semana começa na segunda-feira, horário de Brasília
 const WEEK = sql ? sql`(date_trunc('week', now() at time zone 'America/Sao_Paulo'))::date` : null;
@@ -37,6 +45,9 @@ export interface Profile {
   week: { points: number; games: number; wins: number; position: number | null };
   /** conta ligada ao Google */
   google: boolean;
+  daily: { available: boolean; streak: number; nextDay: number; rewards: number[] };
+  missions: { key: string; title: string; goal: number; progress: number; reward: number; claimed: boolean }[];
+  chatBannedUntil: string | null;
 }
 
 type Row = Record<string, any>;
@@ -67,6 +78,9 @@ async function toProfile(r: Row): Promise<Profile> {
     adRewardsLeft: Math.max(0, REWARDS.adPerDay - adsToday),
     week: w ? { points: w.points, games: w.games, wins: w.wins, position: w.points > 0 ? w.position : null } : { points: 0, games: 0, wins: 0, position: null },
     google: !!r.google_sub,
+    daily: dailyInfo(r),
+    missions: await missionsOf(r.id),
+    chatBannedUntil: r.chat_banned_until && new Date(r.chat_banned_until) > new Date() ? new Date(r.chat_banned_until).toISOString() : null,
   };
 }
 
@@ -84,13 +98,14 @@ async function byToken(token: string) {
 
 async function idOf(token: unknown) {
   if (!sql || !validToken(token)) throw new Error('token');
-  const r = await byToken(token);
+  // primeira ação de quem ainda é visitante (bônus, loja…) cria a conta
+  const r = (await byToken(token)) ?? (await login(token, '', true), await byToken(token));
   if (!r) throw new Error('token');
   return r.id as string;
 }
 
 /** Entra (ou cria a conta automática) e atualiza o apelido. */
-export async function login(token: unknown, nick: unknown): Promise<Profile> {
+export async function login(token: unknown, nick: unknown, create = false): Promise<Profile> {
   if (!sql) throw new Error('db-off');
   if (!validToken(token)) throw new Error('token');
   // apelido vazio (aparelho novo, outra aba) nunca apaga o apelido que a conta já tem
@@ -100,8 +115,26 @@ export async function login(token: unknown, nick: unknown): Promise<Profile> {
     const [r] = await sql`update players set nick = ${n || existing.nick}, last_seen = now() where id = ${existing.id} returning *`;
     return toProfile(r);
   }
+  // Visitante sem apelido (e robôs do Google/AdSense, que abrem o site com navegador zerado):
+  // não grava nada. A conta só nasce quando a pessoa digita um apelido ou faz alguma ação.
+  if (!n && !create) return toProfile(await guestRow());
   const [r] = await sql`insert into players (token_hash, nick) values (${hashToken(token)}, ${n || 'Jogador'}) returning *`;
   return toProfile(r);
+}
+
+/** Perfil "de visitante": os valores padrão de um jogador novo, sem gravar no banco. */
+const ROLLBACK = Symbol('rollback');
+let guestCache: Row | null = null;
+async function guestRow(): Promise<Row> {
+  if (guestCache) return { ...guestCache };
+  try {
+    await sql!.begin(async (tx) => {
+      const [r] = await tx`insert into players (token_hash, nick) values (${'guest:' + Date.now()}, 'Jogador') returning *`;
+      guestCache = { ...r, id: '00000000-0000-0000-0000-000000000000' };
+      throw ROLLBACK;
+    });
+  } catch (e) { if (e !== ROLLBACK) throw e; }
+  return { ...guestCache! };
 }
 
 export async function profileOf(token: unknown) {
@@ -161,6 +194,8 @@ export async function adReward(token: unknown): Promise<Profile> {
 
 export interface MatchResult {
   playerId: string;
+  mode: MatchFacts['mode'];
+  kind: MatchFacts['kind'];
   won: boolean;
   roundsWon: number; // rodadas ganhas pelo time
   batidas: Partial<Record<'simples' | 'carroca' | 'la-e-lo' | 'cruzada' | 'cinco-carrocas' | 'trancado', number>>;
@@ -199,6 +234,7 @@ export async function recordMatch(m: MatchResult) {
         games = weekly_scores.games + 1,
         wins = weekly_scores.wins + excluded.wins`;
   });
+  await advanceMissions(m.playerId, { won: m.won, roundsWon: m.roundsWon, batidas: m.batidas, mode: m.mode, kind: m.kind });
   invalidateRanking();
   return { coins, points };
 }
@@ -288,7 +324,8 @@ export async function googleLogin(token: unknown, credential: unknown, nick: unk
 
 /** Liga o aparelho ao Google já verificado (separado para poder testar sem o Google). */
 export async function linkGoogle(token: string, sub: string, nick: unknown): Promise<Profile> {
-  const current = await byToken(token) ?? (await login(token, nick), await byToken(token))!;
+  if (!sql) throw new Error('db-off');
+  const current = await byToken(token) ?? (await login(token, nick, true), await byToken(token))!;
   const [owner] = await sql`select * from players where google_sub = ${sub}`;
   if (!owner) {
     if (current.google_sub && current.google_sub !== sub) {
@@ -313,3 +350,92 @@ async function linkDevice(token: string, playerId: string) {
   await sql!`insert into player_tokens (token_hash, player_id) values (${hashToken(token)}, ${playerId})
     on conflict (token_hash) do update set player_id = excluded.player_id`;
 }
+
+// ------------------------------------------------------------------ bônus diário
+
+const dayStr = (d: unknown) => (d ? new Date(d as string).toISOString().slice(0, 10) : null);
+
+function dailyInfo(r: Row) {
+  const last = dayStr(r.daily_last);
+  const available = last !== today();
+  // sequência continua se pegou ontem; senão recomeça
+  const nextStreak = last === yesterday() ? r.daily_streak + 1 : last === today() ? r.daily_streak : 1;
+  return { available, streak: r.daily_streak, nextDay: ((nextStreak - 1) % DAILY_REWARDS.length) + 1, rewards: DAILY_REWARDS };
+}
+
+export async function claimDaily(token: unknown) {
+  const id = await idOf(token);
+  const [r] = await sql!`select * from players where id = ${id}`;
+  const info = dailyInfo(r);
+  if (!info.available) throw new Error('ja-pegou');
+  const streak = dayStr(r.daily_last) === yesterday() ? r.daily_streak + 1 : 1;
+  const reward = DAILY_REWARDS[(streak - 1) % DAILY_REWARDS.length];
+  const [u] = await sql!`
+    update players set coins = coins + ${reward}, daily_streak = ${streak}, daily_last = ${today()}
+    where id = ${id} and (daily_last is distinct from ${today()}::date)
+    returning *`;
+  if (!u) throw new Error('ja-pegou');
+  return { reward, streak, profile: await toProfile(u) };
+}
+
+// ------------------------------------------------------------------ missões do dia
+
+async function missionsOf(playerId: string) {
+  const day = today();
+  const defs = missionsForDay(day);
+  const rows = await sql!`select key, progress, claimed from mission_progress where player_id = ${playerId} and day = ${day}`;
+  return defs.map((d) => {
+    const r = rows.find((x) => x.key === d.key);
+    return { key: d.key, title: d.title, goal: d.goal, reward: d.reward, progress: Math.min(d.goal, r?.progress ?? 0), claimed: !!r?.claimed };
+  });
+}
+
+/** Soma o que a partida conta em cada missão do dia. */
+async function advanceMissions(playerId: string, facts: MatchFacts) {
+  const day = today();
+  for (const d of missionsForDay(day)) {
+    const n = d.count(facts);
+    if (n <= 0) continue;
+    await sql!`
+      insert into mission_progress (player_id, day, key, progress) values (${playerId}, ${day}, ${d.key}, ${Math.min(n, d.goal)})
+      on conflict (player_id, day, key) do update set progress = least(${d.goal}, mission_progress.progress + ${n})`;
+  }
+}
+
+export async function claimMission(token: unknown, key: unknown) {
+  const id = await idOf(token);
+  const def = missionsForDay(today()).find((m) => m.key === key) ?? null;
+  if (!def) throw new Error('missao');
+  const [m] = await sql!`
+    update mission_progress set claimed = true
+    where player_id = ${id} and day = ${today()} and key = ${def.key} and progress >= ${def.goal} and not claimed
+    returning key`;
+  if (!m) throw new Error('incompleta');
+  const [u] = await sql!`update players set coins = coins + ${def.reward} where id = ${id} returning *`;
+  return { reward: def.reward, profile: await toProfile(u) };
+}
+void MISSIONS;
+
+// ------------------------------------------------------------------ moderação
+
+/** Denúncia de jogador. Com 3 denúncias de pessoas diferentes em 24h, o chat fica bloqueado por 24h. */
+export async function reportPlayer(reporterId: string | undefined, reportedId: string, room: string, reason: string, messages: string[]) {
+  if (!sql || reporterId === reportedId) return { banned: false };
+  await sql`insert into reports (reporter_id, reported_id, room, reason, messages)
+    values (${reporterId ?? null}, ${reportedId}, ${room}, ${reason.slice(0, 60)}, ${sql.json(messages.slice(-10))})`;
+  const [{ n }] = await sql`select count(distinct coalesce(reporter_id::text, id::text))::int as n from reports
+    where reported_id = ${reportedId} and created_at > now() - interval '24 hours'`;
+  if (n >= 3) {
+    await sql`update players set chat_banned_until = now() + interval '24 hours' where id = ${reportedId}`;
+    return { banned: true };
+  }
+  return { banned: false };
+}
+
+export async function chatBannedUntil(playerId: string | undefined) {
+  if (!sql || !playerId) return null;
+  const [r] = await sql`select chat_banned_until from players where id = ${playerId} and chat_banned_until > now()`;
+  return r ? new Date(r.chat_banned_until).getTime() : null;
+}
+
+export { censor };

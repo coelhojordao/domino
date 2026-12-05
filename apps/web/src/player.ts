@@ -22,6 +22,9 @@ export interface Profile {
   streak: number; bestStreak: number; unlocked: string[]; equipped: Equipped; adRewardsLeft: number;
   week: { points: number; games: number; wins: number; position: number | null };
   google: boolean;
+  daily: { available: boolean; streak: number; nextDay: number; rewards: number[] };
+  missions: { key: string; title: string; goal: number; progress: number; reward: number; claimed: boolean }[];
+  chatBannedUntil: string | null;
 }
 export interface Ranking {
   weekStart: string; endsAt: string;
@@ -47,6 +50,8 @@ export const api = {
   online: () => fetch(`${API}/online`).then((r) => r.json() as Promise<{ online: number; db: boolean }>),
   config: () => fetch(`${API}/config`).then((r) => r.json() as Promise<{ googleClientId: string | null }>),
   google: (credential: string, nick: string) => post<Profile>('/google', { credential, nick }),
+  daily: () => post<{ reward: number; streak: number; profile: Profile }>('/daily', {}),
+  mission: (key: string) => post<{ reward: number; profile: Profile }>('/mission', { key }),
 };
 
 /** Aplica pele das peças e da mesa na página inteira. */
@@ -121,6 +126,8 @@ export function usePlayer(nick: string) {
   return {
     profile, offline, refresh, logout,
     google: (credential: string) => run(() => api.google(credential, nick.trim())),
+    claimDaily: async () => { const r = await api.daily(); await run(async () => r.profile); return r.reward; },
+    claimMission: async (key: string) => { const r = await api.mission(key); await run(async () => r.profile); return r.reward; },
     buy: (id: string) => run(() => api.buy(id)),
     equip: (id: string) => run(() => api.equip(id)),
     adReward: () => run(() => api.adReward()),
