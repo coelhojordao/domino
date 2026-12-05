@@ -178,7 +178,7 @@ export function Lobby({ onPlay, onOnline, error }: {
       </section>
 
       <footer className="foot">
-        <a href="regras.html">Regras do dominó</a> · <a href="privacidade.html">Privacidade</a> · <a href="termos.html">Termos de uso</a>
+        <a href="regras.html">Regras do dominó</a> · <a href="estrategias.html">Estratégias</a> · <a href="variacoes.html">Variações</a> · <a href="historia.html">História</a> · <a href="privacidade.html">Privacidade</a> · <a href="termos.html">Termos de uso</a>
         {' · '}<button className="link" onClick={() => { try { localStorage.removeItem('consent'); } catch { /* */ } location.reload(); }}>Cookies</button>
       </footer>
     </div>

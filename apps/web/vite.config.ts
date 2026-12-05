@@ -29,7 +29,7 @@ function sitePages(env: Record<string, string>): Plugin {
         html = site ? html.replaceAll('__SITE_URL__', site) : html.replace(/^.*__SITE_URL__.*\n/gm, '');
         writeFileSync(p, html);
       }
-      const pages = ['', 'regras.html', 'privacidade.html', 'termos.html'];
+      const pages = ['', 'regras.html', 'estrategias.html', 'variacoes.html', 'historia.html', 'privacidade.html', 'termos.html'];
       writeFileSync(join(outDir, 'robots.txt'), `User-agent: *\nAllow: /\n${site ? `Sitemap: ${site}/sitemap.xml\n` : ''}`);
       if (site) {
         writeFileSync(join(outDir, 'sitemap.xml'),
