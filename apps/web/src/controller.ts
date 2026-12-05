@@ -30,6 +30,8 @@ export interface GameCtrl {
   avatars: (string | undefined)[];
   /** moedas e pontos ganhos ao fim da partida (online) */
   rewards?: { coins: number; points: number } | null;
+  /** online: denunciar um jogador da mesa */
+  report?: (seat: number, reason: string) => void;
   /** partida local porque o servidor não respondeu */
   offlineMode?: boolean;
 }
@@ -114,6 +116,9 @@ export function useRoom(room: Room) {
     room.onMessage('chat', (m: { seat: number; text: string; at: number }) => {
       setMsgs((x) => [...x.slice(-60), { id: ++id.current, seat: m.seat, text: m.text, at: Date.now() }]);
     });
+    const sys = (text: string) => setMsgs((x) => [...x.slice(-60), { id: ++id.current, seat: -1, text, at: Date.now() }]);
+    room.onMessage('chat-blocked', (m: { until: number }) => sys(`Seu chat está bloqueado até ${new Date(m.until).toLocaleString('pt-BR', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })} por denúncias de outros jogadores.`));
+    room.onMessage('report-ok', (m: { again?: boolean }) => sys(m.again ? 'Você já denunciou esse jogador nesta sala.' : 'Denúncia enviada. Obrigado por ajudar a manter a mesa limpa!'));
     room.onMessage('rewards', (r: { coins: number; points: number }) => { invalidateProfile(); setRewards(r); });
     room.onLeave(() => setDropped(true));
     room.send('hello');
@@ -132,6 +137,7 @@ export function onlineCtrl(room: Room, snap: RoomSnapshot, recvAt: number, msgs:
     nextRoundAt: snap.nextRoundInMs != null ? recvAt + snap.nextRoundInMs : null,
     msgs,
     send: (text) => room.send('chat', text),
+    report: (seat, reason) => room.send('report', { seat, reason }),
     offline: snap.slots.map((s) => !s.isBot && !s.connected),
     onRematch: () => room.send('rematch'),
     ready: () => room.send('ready'),

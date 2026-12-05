@@ -62,3 +62,90 @@ export function rankingPoints(roundsWon: number, won: boolean, soloVsBots: boole
 
 /** Nível a partir do XP (XP = soma dos pontos de ranking de todas as semanas). */
 export const levelFromXp = (xp: number) => Math.floor(Math.sqrt(xp / 8)) + 1;
+
+// ------------------------------------------------------------------ bônus diário
+
+/** Moedas por dia seguido de acesso (o 8º dia volta ao 1º valor). */
+export const DAILY_REWARDS = [10, 15, 20, 25, 30, 40, 60];
+
+// ------------------------------------------------------------------ missões do dia
+
+/** O que uma partida terminada conta para as missões. */
+export interface MatchFacts {
+  won: boolean;
+  roundsWon: number;
+  batidas: Partial<Record<'simples' | 'carroca' | 'la-e-lo' | 'cruzada' | 'cinco-carrocas' | 'trancado', number>>;
+  mode: '1x1' | '2x2' | '4-individual';
+  kind: 'public' | 'private' | 'solo';
+}
+
+export interface MissionDef {
+  key: string;
+  title: string;
+  goal: number;
+  reward: number;
+  /** quanto esta partida avança a missão */
+  count: (m: MatchFacts) => number;
+}
+
+export const MISSIONS: MissionDef[] = [
+  { key: 'jogar3', title: 'Jogue 3 partidas', goal: 3, reward: 20, count: () => 1 },
+  { key: 'jogar5', title: 'Jogue 5 partidas', goal: 5, reward: 35, count: () => 1 },
+  { key: 'vencer1', title: 'Vença 1 partida', goal: 1, reward: 20, count: (m) => (m.won ? 1 : 0) },
+  { key: 'vencer3', title: 'Vença 3 partidas', goal: 3, reward: 45, count: (m) => (m.won ? 1 : 0) },
+  { key: 'rodadas8', title: 'Ganhe 8 rodadas', goal: 8, reward: 30, count: (m) => m.roundsWon },
+  { key: 'laelo', title: 'Bata de lá-e-lô', goal: 1, reward: 30, count: (m) => m.batidas['la-e-lo'] ?? 0 },
+  { key: 'carroca2', title: 'Bata de carroça 2 vezes', goal: 2, reward: 25, count: (m) => m.batidas.carroca ?? 0 },
+  { key: 'cruzada', title: 'Bata de cruzada', goal: 1, reward: 50, count: (m) => m.batidas.cruzada ?? 0 },
+  { key: 'trancar', title: 'Vença um jogo trancado', goal: 1, reward: 25, count: (m) => m.batidas.trancado ?? 0 },
+  { key: 'dupla', title: 'Vença uma partida em dupla', goal: 1, reward: 30, count: (m) => (m.won && m.mode === '2x2' ? 1 : 0) },
+  { key: 'publica', title: 'Jogue 2 partidas na sala pública', goal: 2, reward: 30, count: (m) => (m.kind === 'public' ? 1 : 0) },
+  { key: 'amigos', title: 'Jogue com amigos numa sala privada', goal: 1, reward: 30, count: (m) => (m.kind === 'private' ? 1 : 0) },
+  { key: 'batidas5', title: 'Bata 5 vezes (qualquer batida)', goal: 5, reward: 30,
+    count: (m) => Object.entries(m.batidas).filter(([k]) => k !== 'trancado').reduce((s, [, v]) => s + (v ?? 0), 0) },
+];
+
+/** As 3 missões do dia: iguais para todo mundo, sorteadas pela data (AAAA-MM-DD). */
+export function missionsForDay(day: string): MissionDef[] {
+  let h = 0;
+  for (const c of day) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const pool = [...MISSIONS];
+  const out: MissionDef[] = [];
+  // sempre uma de "jogar", depois duas variadas
+  const play = pool.filter((m) => m.key.startsWith('jogar'));
+  out.push(play[h % play.length]);
+  const rest = pool.filter((m) => !m.key.startsWith('jogar'));
+  for (let i = 0; i < 2; i++) {
+    h = (h * 1103515245 + 12345) >>> 0;
+    out.push(rest.splice(h % rest.length, 1)[0]);
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ conquistas
+
+export interface AchievementStats {
+  games: number; wins: number; roundsWon: number; bestStreak: number; google: boolean; unlocked: number;
+  batidas: { simples: number; carroca: number; laELo: number; cruzada: number; cinco: number; trancado: number };
+}
+export interface AchievementDef { key: string; icon: string; title: string; desc: string; goal: number; value: (s: AchievementStats) => number }
+
+export const ACHIEVEMENTS: AchievementDef[] = [
+  { key: 'estreia', icon: '🎲', title: 'Estreia', desc: 'Termine sua primeira partida', goal: 1, value: (s) => s.games },
+  { key: 'vitoria', icon: '🏅', title: 'Primeira vitória', desc: 'Vença uma partida', goal: 1, value: (s) => s.wins },
+  { key: 'veterano', icon: '🎖️', title: 'Veterano de praça', desc: 'Jogue 50 partidas', goal: 50, value: (s) => s.games },
+  { key: 'centenario', icon: '💯', title: 'Centenário', desc: 'Jogue 100 partidas', goal: 100, value: (s) => s.games },
+  { key: 'campeao', icon: '🏆', title: 'Campeão', desc: 'Vença 50 partidas', goal: 50, value: (s) => s.wins },
+  { key: 'chamas', icon: '🔥', title: 'Em chamas', desc: 'Vença 3 partidas seguidas', goal: 3, value: (s) => s.bestStreak },
+  { key: 'imparavel', icon: '⚡', title: 'Imparável', desc: 'Vença 7 partidas seguidas', goal: 7, value: (s) => s.bestStreak },
+  { key: 'laelo', icon: '↔️', title: 'Lá e lô', desc: 'Bata de lá-e-lô', goal: 1, value: (s) => s.batidas.laELo },
+  { key: 'mestrelaelo', icon: '🎯', title: 'Mestre do lá-e-lô', desc: 'Bata de lá-e-lô 10 vezes', goal: 10, value: (s) => s.batidas.laELo },
+  { key: 'cruzada', icon: '✖️', title: 'Cruzada!', desc: 'Bata de cruzada', goal: 1, value: (s) => s.batidas.cruzada },
+  { key: 'reicruzada', icon: '👑', title: 'Rei da cruzada', desc: 'Bata de cruzada 10 vezes', goal: 10, value: (s) => s.batidas.cruzada },
+  { key: 'carroceiro', icon: '🛞', title: 'Carroceiro', desc: 'Bata de carroça 20 vezes', goal: 20, value: (s) => s.batidas.carroca },
+  { key: 'sorte', icon: '🍀', title: 'Sorte grande', desc: 'Receba 5 carroças na mão', goal: 1, value: (s) => s.batidas.cinco },
+  { key: 'trancador', icon: '🔒', title: 'Trancador', desc: 'Vença 10 jogos trancados', goal: 10, value: (s) => s.batidas.trancado },
+  { key: 'rodadas', icon: '📈', title: 'Mão boa', desc: 'Ganhe 200 rodadas', goal: 200, value: (s) => s.roundsWon },
+  { key: 'colecionador', icon: '🧳', title: 'Colecionador', desc: 'Libere 8 itens na loja', goal: 8, value: (s) => s.unlocked },
+  { key: 'google', icon: '🔐', title: 'Progresso seguro', desc: 'Entre com o Google', goal: 1, value: (s) => (s.google ? 1 : 0) },
+];

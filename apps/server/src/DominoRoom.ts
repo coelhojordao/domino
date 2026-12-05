@@ -3,7 +3,7 @@ import {
   applyMove, botMove, createGame, DEFAULT_CONFIG, nextRound, seatCount, viewFor,
   type BotLevel, type GameConfig, type GameState, type Move,
 } from '@domino/engine';
-import { identify, recordMatch, type MatchResult } from './players';
+import { identify, recordMatch, reportPlayer, chatBannedUntil, censor, type MatchResult } from './players';
 
 /** Quantos humanos estão conectados em todas as salas (para o "X jogando agora"). */
 export const presence = { online: 0 };
@@ -12,7 +12,7 @@ const BOT_NAMES = ['Zé Carroça', 'Dona Lurdes', 'Tião', 'Marquinhos', 'Cida',
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // sem 0/O/1/I para não confundir
 const PUBLIC_WAIT_MS = 15_000; // tempo esperando gente na sala pública antes de completar com bots
 
-interface SeatSlot { sessionId: string | null; name: string; connected: boolean; isBot: boolean; playerId?: string; avatar?: string }
+interface SeatSlot { sessionId: string | null; name: string; connected: boolean; isBot: boolean; playerId?: string; avatar?: string; bannedUntil?: number | null }
 
 export interface RoomOptions {
   kind: 'public' | 'private' | 'solo';
@@ -53,6 +53,9 @@ export class DominoRoom extends Room {
   turnEndsAt: number | null = null;
   nextRoundAt: number | null = null;
   lastChat = new Map<string, number>();
+  /** últimas mensagens de cada assento (vão junto na denúncia) e controle de repetição */
+  recentMsgs = new Map<number, string[]>();
+  reported = new Set<string>();
   /** assentos que já clicaram em "Próxima rodada" */
   ready = new Set<number>();
 
@@ -89,6 +92,7 @@ export class DominoRoom extends Room {
       this.ready.add(seat);
       if (this.allReady()) this.advanceRound(); else this.sync();
     });
+    this.onMessage('report', (client, data: { seat?: number; reason?: string }) => { void this.handleReport(client, data); });
     this.onMessage('rematch', (client) => {
       if (this.phase !== 'finished' || this.seatOf(client) < 0) return;
       this.startMatch();
@@ -102,7 +106,7 @@ export class DominoRoom extends Room {
     if (this.slots[seat].sessionId) throw new Error('Mesa cheia'); // outro entrou enquanto consultava o banco
     this.slots[seat] = {
       sessionId: client.sessionId, name: clean(options?.name, 16) || 'Jogador', connected: true, isBot: false,
-      playerId: who?.id, avatar: who?.avatar,
+      playerId: who?.id, avatar: who?.avatar, bannedUntil: await chatBannedUntil(who?.id),
     };
     presence.online += 1;
     if (this.kind === 'solo') { this.startMatch(); return; }
@@ -235,6 +239,8 @@ export class DominoRoom extends Room {
           roundsWon: results.filter((r) => r.winnerTeam === team).length,
           batidas,
           soloVsBots: this.humansAtStart <= 1,
+          mode: this.config.mode,
+          kind: this.kind,
         });
         const client = this.clients.find((c) => c.sessionId === slot.sessionId);
         if (reward && client) client.send('rewards', reward);
@@ -275,10 +281,32 @@ export class DominoRoom extends Room {
     const seat = this.seatOf(client);
     const now = Date.now();
     if (seat < 0 || now - (this.lastChat.get(client.sessionId) ?? 0) < 800) return;
-    const msg = clean(text, 80);
-    if (!msg) return;
+    const banned = this.slots[seat].bannedUntil;
+    if (banned && banned > now) { client.send('chat-blocked', { until: banned }); return; }
+    const raw = clean(text, 80);
+    if (!raw) return;
+    // anti-spam: a mesma mensagem 3 vezes seguidas é ignorada
+    const recent = this.recentMsgs.get(seat) ?? [];
+    if (recent.length >= 2 && recent.slice(-2).every((m) => m === raw)) return;
+    this.recentMsgs.set(seat, [...recent.slice(-9), raw]);
     this.lastChat.set(client.sessionId, now);
-    this.broadcast('chat', { seat, text: msg, at: now });
+    this.broadcast('chat', { seat, text: censor(raw), at: now });
+  }
+
+  /** Denúncia de um jogador da mesa (uma por pessoa denunciada, por sala). */
+  private async handleReport(client: Client, data: { seat?: number; reason?: string }) {
+    const from = this.seatOf(client);
+    const seat = Number(data?.seat);
+    const target = this.slots[seat];
+    if (from < 0 || !target || seat === from || target.isBot || !target.playerId) return;
+    const key = `${client.sessionId}:${target.playerId}`;
+    if (this.reported.has(key)) { client.send('report-ok', { seat, again: true }); return; }
+    this.reported.add(key);
+    try {
+      const r = await reportPlayer(this.slots[from].playerId, target.playerId, this.roomId, clean(data?.reason, 60) || 'ofensa', this.recentMsgs.get(seat) ?? []);
+      if (r.banned) target.bannedUntil = Date.now() + 24 * 3600_000;
+    } catch (e) { console.error('Falha ao registrar denúncia', e); }
+    client.send('report-ok', { seat });
   }
 
   /** Manda para cada jogador só o que ele pode ver. */

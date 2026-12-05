@@ -53,7 +53,11 @@ function History({ game }: { game: GameState }) {
   return <div className="history" ref={ref}>{items}</div>;
 }
 
-function Chat({ game, me, msgs, onSend }: { game: GameState; me: number; msgs: ChatMsg[]; onSend: (t: string) => void }) {
+function Chat({ game, me, msgs, onSend, muted, onMute, onReport }: {
+  game: GameState; me: number; msgs: ChatMsg[]; onSend: (t: string) => void;
+  muted: number[]; onMute: (seat: number) => void; onReport?: (seat: number) => void;
+}) {
+  const [confirmReport, setConfirmReport] = useState<number | null>(null);
   const [text, setText] = useState('');
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.scrollTo({ top: ref.current.scrollHeight, behavior: 'smooth' }); }, [msgs.length]);
@@ -61,15 +65,41 @@ function Chat({ game, me, msgs, onSend }: { game: GameState; me: number; msgs: C
     <div className="chat">
       <div className="chat-msgs" ref={ref}>
         {!msgs.length && <div className="chat-empty">Mande uma reação para a mesa 👇</div>}
-        {msgs.map((m) => {
+        {muted.length > 0 && (
+          <div className="chat-muted">
+            Silenciados: {muted.map((s) => (
+              <button key={s} onClick={() => onMute(s)} title="Desfazer">{game.seats[s]?.name} ✕</button>
+            ))}
+          </div>
+        )}
+        {msgs.filter((m) => !muted.includes(m.seat)).map((m) => {
+          if (m.seat < 0) return <div key={m.id} className="chat-sys">{m.text}</div>;
           const s = game.seats[m.seat];
+          const other = m.seat !== me;
           return (
-            <div key={m.id} className={`chat-msg ${m.seat === me ? 'me' : ''}`}>
-              {m.seat !== me && <span className={`chat-name c${s.team}`}>{s.name}</span>}
+            <div key={m.id} className={`chat-msg ${other ? '' : 'me'}`}>
+              {other && (
+                <span className={`chat-name c${s.team}`}>
+                  {s.name}
+                  <span className="chat-actions">
+                    <button title="Silenciar este jogador" onClick={() => onMute(m.seat)}>🔇</button>
+                    {onReport && !s.isBot && <button title="Denunciar" onClick={() => setConfirmReport(m.seat)}>🚩</button>}
+                  </span>
+                </span>
+              )}
               <span className="chat-text">{m.text}</span>
             </div>
           );
         })}
+        {confirmReport !== null && onReport && (
+          <div className="chat-confirm">
+            Denunciar <b>{game.seats[confirmReport]?.name}</b> por ofensa ou spam? As últimas mensagens dele vão junto.
+            <div className="row-btns">
+              <button className="btn-ghost small" onClick={() => setConfirmReport(null)}>Cancelar</button>
+              <button className="btn-buy" onClick={() => { onReport(confirmReport); onMute(confirmReport); setConfirmReport(null); }}>Denunciar e silenciar</button>
+            </div>
+          </div>
+        )}
       </div>
       <div className="quick">
         <div className="emojis">{EMOJIS.map((e) => <button key={e} onClick={() => onSend(e)}>{e}</button>)}</div>
@@ -83,8 +113,9 @@ function Chat({ game, me, msgs, onSend }: { game: GameState; me: number; msgs: C
   );
 }
 
-export function SidePanel({ game, me, msgs, onSend, onClose }: {
+export function SidePanel({ game, me, msgs, onSend, onClose, muted, onMute, onReport }: {
   game: GameState; me: number; msgs: ChatMsg[]; onSend: (t: string) => void; onClose?: () => void;
+  muted: number[]; onMute: (seat: number) => void; onReport?: (seat: number) => void;
 }) {
   const [tab, setTab] = useState<'chat' | 'hist'>('hist');
   return (
@@ -94,7 +125,7 @@ export function SidePanel({ game, me, msgs, onSend, onClose }: {
         <button className={tab === 'chat' ? 'on' : ''} onClick={() => setTab('chat')}><Icon name="chat" size={17} /> Chat</button>
         {onClose && <button className="tab-close" onClick={onClose}><Icon name="close" size={17} /></button>}
       </div>
-      {tab === 'hist' ? <History game={game} /> : <Chat game={game} me={me} msgs={msgs} onSend={onSend} />}
+      {tab === 'hist' ? <History game={game} /> : <Chat game={game} me={me} msgs={msgs} onSend={onSend} muted={muted} onMute={onMute} onReport={onReport} />}
     </aside>
   );
 }

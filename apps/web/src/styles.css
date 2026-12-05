@@ -523,3 +523,57 @@ body.no-play-anim .impact, body.no-play-anim .dust { display: none; }
 body.no-shake .fx, body.no-shake .felt { animation-name: none !important; }
 body.no-shake .fx { animation: fxBg .3s ease-out !important; }
 body.no-confetti .fx-confetti { display: none; }
+
+/* =================== Bônus, missões, conquistas, moderação =================== */
+.daily { width: min(560px, 100%); background: #13261d; border: 1px solid rgba(255,255,255,.12); border-radius: 26px; padding: 26px; text-align: center; animation: pop .35s cubic-bezier(.2,.9,.3,1.3); }
+.daily h2 { margin: 0 0 4px; font-size: 28px; }
+.daily p { margin: 0 0 18px; opacity: .75; }
+.daily-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-bottom: 20px; }
+.dd { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 2px; border-radius: 14px; background: rgba(0,0,0,.3); border: 2px solid transparent; }
+.dd small { font-size: 11px; opacity: .7; }
+.dd .coin { margin: 0; }
+.dd b { font-size: 16px; color: var(--gold); }
+.dd.done { opacity: .45; }
+.dd.done::after { content: '✓'; font-size: 12px; color: var(--t3); }
+.dd.now { border-color: var(--gold); background: rgba(244,183,64,.15); animation: pulse 1s infinite alternate; }
+.dd.done.now { opacity: 1; animation: none; }
+.dd.big { background: linear-gradient(160deg, rgba(244,183,64,.25), rgba(0,0,0,.3)); }
+.daily-got { font-size: 20px; font-weight: 700; color: var(--gold); animation: pop .4s; }
+.daily-pill { width: 100%; padding: 12px; border-radius: 16px; background: linear-gradient(90deg, rgba(244,183,64,.25), rgba(244,183,64,.1)); color: var(--gold); font-weight: 600; font-size: 15px; border: 1px solid rgba(244,183,64,.5); animation: pulse 1.2s infinite alternate; }
+.missions { gap: 10px; }
+.ms-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.ms-head b { font-size: 17px; }
+.ms-head small { opacity: .6; }
+.ms { position: relative; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; background: rgba(0,0,0,.25); }
+.ms.complete { outline: 2px solid var(--gold); }
+.ms.claimed { opacity: .55; }
+.ms-info { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ms-bar { height: 6px; border-radius: 99px; background: rgba(255,255,255,.12); overflow: hidden; }
+.ms-bar div { height: 100%; background: linear-gradient(90deg, var(--gold), #ffe08a); transition: width .4s; }
+.ms-count { font-size: 13px; opacity: .7; min-width: 34px; text-align: right; }
+.ms-reward { display: inline-flex; align-items: center; color: var(--gold); font-weight: 700; font-size: 14px; opacity: .8; }
+.ms-ok { color: var(--t3); font-weight: 700; font-size: 18px; width: 30px; text-align: center; }
+.ms-flash { position: absolute; right: 16px; top: -6px; color: var(--gold); font-weight: 700; animation: comboTag 1.4s forwards; }
+.hall-profile h4 small { text-transform: none; letter-spacing: 0; opacity: .7; margin-left: 6px; }
+.ach-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.ach { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 3px; padding: 12px 8px; border-radius: 14px; background: rgba(0,0,0,.25); filter: grayscale(1); opacity: .55; }
+.ach.ok { filter: none; opacity: 1; background: linear-gradient(160deg, rgba(244,183,64,.18), rgba(0,0,0,.25)); outline: 1px solid rgba(244,183,64,.4); }
+.ach-icon { font-size: 28px; }
+.ach b { font-size: 14px; }
+.ach small { font-size: 12px; opacity: .7; line-height: 1.3; }
+.ach-bar { position: relative; width: 100%; height: 14px; border-radius: 99px; background: rgba(255,255,255,.1); overflow: hidden; margin-top: 4px; }
+.ach-bar div { height: 100%; background: rgba(244,183,64,.6); }
+.ach-bar em { position: absolute; inset: 0; font-style: normal; font-size: 10px; line-height: 14px; }
+.chat-actions { display: none; gap: 2px; margin-left: 6px; }
+.chat-msg:hover .chat-actions { display: inline-flex; }
+.chat-actions button { background: none; padding: 0 2px; font-size: 12px; opacity: .8; }
+.chat-actions button:hover { opacity: 1; transform: scale(1.2); }
+.chat-sys { align-self: center; text-align: center; font-size: 13px; opacity: .75; background: rgba(255,255,255,.06); padding: 6px 12px; border-radius: 12px; }
+.chat-muted { font-size: 12px; opacity: .7; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.chat-muted button { background: rgba(255,255,255,.1); color: #fff; border-radius: 99px; padding: 2px 8px; font-size: 12px; }
+.chat-confirm { background: #1d3a2c; border: 1px solid rgba(255,107,90,.5); border-radius: 14px; padding: 10px 12px; font-size: 14px; display: flex; flex-direction: column; gap: 8px; }
+@media (max-width: 600px) { .daily-days { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+/* marca dominobrasil.online */
+.hero h1 em { font-style: normal; color: var(--gold); }
+.hero h1 span { color: #ffe9a3; }

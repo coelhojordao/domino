@@ -116,3 +116,17 @@ describe('variação: valor das 5 carroças', () => {
     });
   }
 });
+
+import { missionsForDay, MISSIONS } from '../src';
+describe('missões do dia', () => {
+  it('sorteia 3 missões diferentes, iguais no mesmo dia', () => {
+    for (const d of ['2026-12-05', '2026-12-06', '2027-01-01', '2027-03-15']) {
+      const a = missionsForDay(d), b = missionsForDay(d);
+      expect(a).toHaveLength(3);
+      expect(new Set(a.map((m) => m.key)).size).toBe(3);
+      expect(a.map((m) => m.key)).toEqual(b.map((m) => m.key));
+      expect(a[0].key.startsWith('jogar')).toBe(true);
+    }
+    expect(MISSIONS.length).toBeGreaterThan(5);
+  });
+});

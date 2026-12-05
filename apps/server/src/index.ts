@@ -46,6 +46,8 @@ const server = new Server({
     app.post('/api/equip', wrap((req) => players.equip(req.body?.token, req.body?.item)));
     app.post('/api/ad-reward', wrap((req) => players.adReward(req.body?.token)));
     app.post('/api/ranking', wrap((req) => players.ranking(req.body?.token)));
+    app.post('/api/daily', wrap((req) => players.claimDaily(req.body?.token)));
+    app.post('/api/mission', wrap((req) => players.claimMission(req.body?.token, req.body?.key)));
   },
 });
 

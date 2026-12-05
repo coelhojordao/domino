@@ -117,6 +117,9 @@ export function Table({ ctrl, onExit, roomCode }: { ctrl: GameCtrl; onExit: () =
   const unread = Math.max(0, msgs.length - seenMsgs);
   const [cfg] = useSettings();
   const [showSettings, setShowSettings] = useState(false);
+  // jogadores silenciados (só para mim)
+  const [muted, setMuted] = useState<number[]>([]);
+  const toggleMute = (seat: number) => setMuted((m) => (m.includes(seat) ? m.filter((x) => x !== seat) : [...m, seat]));
 
   // ---- narração + "tremor" da mesa a cada jogada ----
   const feltRef = useRef<HTMLDivElement>(null);
@@ -178,7 +181,7 @@ export function Table({ ctrl, onExit, roomCode }: { ctrl: GameCtrl; onExit: () =
 
   const bubbleFor = (seat: number) => {
     if (!cfg.chatBubbles) return undefined;
-    const m = [...msgs].reverse().find((x) => x.seat === seat && now - x.at < 3500);
+    const m = muted.includes(seat) ? undefined : [...msgs].reverse().find((x) => x.seat === seat && now - x.at < 3500);
     if (m) return m.text;
     if (lastEvent?.type === 'pass' && lastEvent.seat === seat) return 'Passou';
     if (lastEvent?.type === 'draw' && lastEvent.seat === seat) return 'Comprou';
@@ -319,7 +322,8 @@ export function Table({ ctrl, onExit, roomCode }: { ctrl: GameCtrl; onExit: () =
 
         {panelVisible && (
           <div className={wide ? 'panel-col' : 'drawer'} onClick={(ev) => { if (ev.target === ev.currentTarget) setPanelOpen(false); }}>
-            <SidePanel game={game} me={me} msgs={msgs} onSend={send} onClose={wide ? undefined : () => setPanelOpen(false)} />
+            <SidePanel game={game} me={me} msgs={msgs} onSend={send} muted={muted} onMute={toggleMute}
+              onReport={ctrl.report ? (seat) => ctrl.report!(seat, 'ofensa') : undefined} onClose={wide ? undefined : () => setPanelOpen(false)} />
             {wide && <AdSlot kind="side" />}
           </div>
         )}

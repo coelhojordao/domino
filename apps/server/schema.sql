@@ -42,3 +42,9 @@ select
   (select coalesce(sum(games), 0)::int from weekly_scores
      where week_start = (date_trunc('week', now() at time zone 'America/Sao_Paulo'))::date) as partidas_semana
 from players;
+alter table players add column if not exists daily_last date;
+alter table players add column if not exists daily_streak int not null default 0;
+alter table players add column if not exists chat_banned_until timestamptz;
+create table if not exists mission_progress (player_id uuid not null references players(id) on delete cascade, day date not null, key text not null, progress int not null default 0, claimed boolean not null default false, primary key (player_id, day, key));
+create table if not exists reports (id bigserial primary key, reporter_id uuid references players(id) on delete set null, reported_id uuid not null references players(id) on delete cascade, room text, reason text, messages jsonb, created_at timestamptz not null default now());
+create index if not exists reports_reported_idx on reports (reported_id, created_at desc);

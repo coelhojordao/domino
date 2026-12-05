@@ -22,3 +22,4 @@ th { color: var(--gold); font-weight: 600; }
 .muted { opacity: .6; font-size: 14px; }
 footer { max-width: 820px; margin: 0 auto; padding: 20px; opacity: .6; font-size: 14px; border-top: 1px solid rgba(255,255,255,.1); }
 footer a { color: inherit; }
+header a.logo em { font-style: normal; color: var(--gold); }

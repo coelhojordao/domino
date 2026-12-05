@@ -6,6 +6,7 @@ import { Hall, PlayerAvatar } from './Hall';
 import { api, usePlayer } from '../player';
 import { GoogleButton } from './GoogleButton';
 import { SettingsPanel } from './SettingsPanel';
+import { DailyBonus, Missions } from './Daily';
 import { Icon } from './Icon';
 
 export interface LobbyResult { config: GameConfig; level: BotLevel; name: string }
@@ -41,6 +42,13 @@ export function Lobby({ onPlay, onOnline, error }: {
   const player = usePlayer(name);
   const [hall, setHall] = useState<null | 'perfil' | 'ranking' | 'loja'>(null);
   const [showSettings, setShowSettings] = useState(false);
+  // bônus diário abre sozinho uma vez por sessão
+  const [dailyOpen, setDailyOpen] = useState(false);
+  useEffect(() => {
+    if (!player.profile?.daily.available) return;
+    try { if (sessionStorage.getItem('dailyShown')) return; sessionStorage.setItem('dailyShown', '1'); } catch { /* */ }
+    setDailyOpen(true);
+  }, [player.profile?.daily.available]); // eslint-disable-line react-hooks/exhaustive-deps
   const [online, setOnline] = useState(0);
   useEffect(() => {
     const load = () => api.online().then((o) => setOnline(o.online)).catch(() => setOnline(0));
@@ -89,7 +97,7 @@ export function Lobby({ onPlay, onOnline, error }: {
           <Tile a={6} b={3} size={30} />
           <Tile a={3} b={1} size={30} vertical />
         </div>
-        <h1>Dominó<span>.online</span></h1>
+        <h1>Dominó<em>Brasil</em><span>.online</span></h1>
         <p>Jogue grátis com amigos, contra gente de todo o Brasil ou contra bots.</p>
       </header>
 
@@ -109,6 +117,11 @@ export function Lobby({ onPlay, onOnline, error }: {
         {online >= 2 && <span className="online-dot">{online} jogando agora</span>}
       </div>
       {showSettings && <SettingsPanel onClose={() => setShowSettings(false)} />}
+      {dailyOpen && p && <DailyBonus p={p} onClaim={player.claimDaily} onClose={() => setDailyOpen(false)} />}
+      {p?.daily.available && !dailyOpen && (
+        <button className="daily-pill" onClick={() => setDailyOpen(true)}>🎁 Seu bônus diário está esperando! Pegar agora</button>
+      )}
+      {p && <Missions p={p} onClaim={player.claimMission} />}
       {hall && <Hall player={player} initialTab={hall} onClose={() => setHall(null)} onGoogle={onGoogle} />}
 
       {gErr && <div className="error-box">{gErr}</div>}
