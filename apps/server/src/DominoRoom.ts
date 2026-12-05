@@ -12,7 +12,11 @@ const BOT_NAMES = ['Zé Carroça', 'Dona Lurdes', 'Tião', 'Marquinhos', 'Cida',
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // sem 0/O/1/I para não confundir
 const PUBLIC_WAIT_MS = 15_000; // tempo esperando gente na sala pública antes de completar com bots
 
-interface SeatSlot { sessionId: string | null; name: string; connected: boolean; isBot: boolean; playerId?: string; avatar?: string; bannedUntil?: number | null }
+interface SeatSlot {
+  sessionId: string | null; name: string; connected: boolean; isBot: boolean; playerId?: string; avatar?: string; bannedUntil?: number | null;
+  /** quem saiu no meio da partida (o bot está segurando o lugar até ele voltar) */
+  left?: { name: string; playerId?: string; avatar?: string };
+}
 
 export interface RoomOptions {
   kind: 'public' | 'private' | 'solo';
@@ -100,12 +104,14 @@ export class DominoRoom extends Room {
   }
 
   async onJoin(client: Client, options: RoomOptions) {
+    const who = await identify(options?.token);
+    const name = clean(options?.name, 16) || 'Jogador';
+    if (this.phase !== 'waiting') { await this.rejoin(client, who, name); return; }
     const seat = this.slots.findIndex((s) => !s.sessionId && !s.isBot);
     if (seat < 0) throw new Error('Mesa cheia');
-    const who = await identify(options?.token);
     if (this.slots[seat].sessionId) throw new Error('Mesa cheia'); // outro entrou enquanto consultava o banco
     this.slots[seat] = {
-      sessionId: client.sessionId, name: clean(options?.name, 16) || 'Jogador', connected: true, isBot: false,
+      sessionId: client.sessionId, name, connected: true, isBot: false,
       playerId: who?.id, avatar: who?.avatar, bannedUntil: await chatBannedUntil(who?.id),
     };
     presence.online += 1;
@@ -147,10 +153,12 @@ export class DominoRoom extends Room {
       this.slots[seat] = { sessionId: null, name: '', connected: false, isBot: false };
     } else {
       // saiu no meio da partida: um bot assume o lugar
-      const name = `${this.slots[seat].name} (bot)`;
-      this.slots[seat] = { sessionId: null, name, connected: false, isBot: true };
+      const prev = this.slots[seat];
+      const name = `${prev.name} (bot)`;
+      this.slots[seat] = { sessionId: null, name, connected: false, isBot: true, left: { name: prev.name, playerId: prev.playerId, avatar: prev.avatar } };
       if (this.game) { this.game.seats[seat].isBot = true; this.game.seats[seat].botLevel = 'medio'; this.game.seats[seat].name = name; }
     }
+    this.updateLock();
     if (seat === this.hostSeat) {
       const next = this.slots.findIndex((s) => s.sessionId);
       if (next >= 0) this.hostSeat = next;
@@ -162,6 +170,47 @@ export class DominoRoom extends Room {
   onDispose() { this.clearTimers(); }
 
   // ---------------------------------------------------------------
+
+  /**
+   * Volta para a partida em andamento: ocupa o lugar que um humano largou (o bot sai).
+   * Prioridade para a própria pessoa (mesma conta ou mesmo apelido); na sala privada,
+   * quem tem o código também pode assumir um lugar vago de quem saiu.
+   */
+  private async rejoin(client: Client, who: { id: string; avatar: string } | null, name: string) {
+    const same = (n: string, id?: string) => (!!who?.id && id === who.id) || n === name;
+    const all = this.slots.map((s, i) => ({ s, i }));
+    const open = all.filter(({ s }) => s.isBot && s.left && !s.sessionId);
+    // a própria pessoa: lugar que ela largou, ou o dela que ainda está "caído" (fechou a aba e abriu de novo)
+    const mine = open.find(({ s }) => same(s.left!.name, s.left!.playerId))
+      ?? all.find(({ s }) => s.sessionId && !s.connected && !s.isBot && same(s.name, s.playerId));
+    const pick = mine ?? open[0];
+    if (!pick) throw new Error('Partida em andamento, mesa cheia');
+    const seat = pick.i;
+    const avatar = pick.s.left?.avatar ?? pick.s.avatar;
+    if (pick.s.sessionId) presence.online = Math.max(0, presence.online - 1); // a conexão antiga deixa de contar
+    this.slots[seat] = {
+      sessionId: client.sessionId, name, connected: true, isBot: false,
+      playerId: who?.id, avatar: who?.avatar ?? avatar, bannedUntil: await chatBannedUntil(who?.id),
+    };
+    if (this.game) {
+      const gs = this.game.seats[seat];
+      gs.isBot = false; gs.botLevel = undefined; gs.name = name; gs.id = client.sessionId;
+    }
+    presence.online += 1;
+    if (!this.slots.some((s, i) => i !== seat && s.sessionId)) this.hostSeat = seat;
+    this.humansAtStart = Math.max(this.humansAtStart, this.slots.filter((s) => !s.isBot).length);
+    this.updateLock();
+    this.sync();
+    this.schedule();
+  }
+
+  /** Sala em jogo só aceita entrada se tem lugar de alguém que saiu; a privada nunca tranca (entra pelo código). */
+  private updateLock() {
+    if (this.kind === 'solo' || this.kind === 'private') return;
+    const playing = this.phase !== 'waiting';
+    const hasLeftSeat = this.slots.some((s) => s.isBot && s.left && !s.sessionId);
+    if (playing && !hasLeftSeat) void this.lock(); else if (playing) void this.unlock();
+  }
 
   private seatOf(client: Client) { return this.slots.findIndex((s) => s.sessionId === client.sessionId); }
 
@@ -182,7 +231,7 @@ export class DominoRoom extends Room {
     this.recorded = false;
     this.humansAtStart = this.slots.filter((s) => !s.isBot).length;
     this.startAt = null;
-    void this.lock();
+    this.updateLock();
     this.sync();
     this.schedule();
   }
