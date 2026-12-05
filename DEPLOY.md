@@ -93,7 +93,7 @@ Tudo que você enviar com `git push` para a `main` é publicado sozinho nos dois
 ## Quando crescer
 
 - Trocar o Render para o plano Starter (não dorme) ou levar o servidor para o Railway Hobby.
-- Domínio próprio (ex.: `dominoonline.com.br`) apontando para a Cloudflare.
+- Domínio próprio (ex.: `dominobrasil.online`) apontando para a Cloudflare.
 - Com muitas salas ao mesmo tempo, o Colyseus pode rodar em vários servidores com Redis. Isso só será necessário com centenas de jogadores simultâneos.
 
 ## Banco de dados (Neon)
@@ -108,7 +108,7 @@ O jogo já está pronto para anúncios. Tudo fica desligado até você preencher
 
 | Variável | O que é |
 |---|---|
-| `VITE_SITE_URL` | Endereço público do site, sem barra no final (ex.: `https://dominoonline.com.br`). Gera sitemap e links canônicos. |
+| `VITE_SITE_URL` | Endereço público do site, sem barra no final (ex.: `https://dominobrasil.online`). Gera sitemap e links canônicos. |
 | `VITE_CONTACT_EMAIL` | E-mail que aparece em Privacidade e Termos. **Obrigatório antes de pedir o AdSense.** |
 | `VITE_OWNER_NAME` | Responsável pelo site (padrão: Jordão). |
 | `VITE_ADSENSE_CLIENT` | Seu código de editor, `ca-pub-...`. Também gera o `ads.txt` sozinho. |
@@ -137,13 +137,13 @@ O apelido é obrigatório; o login com Google é opcional e serve para o jogador
 1. Acesse console.cloud.google.com e crie um projeto (ex.: "Domino Online").
 2. Vá em **APIs e serviços → Tela de consentimento OAuth**:
    - Tipo **Externo**, nome "Dominó Online", seu e-mail de suporte.
-   - Domínio autorizado: o seu domínio (ex.: `dominoonline.com.br`).
-   - Links da Política de Privacidade e dos Termos: `https://seudominio/privacidade.html` e `/termos.html`.
+   - Domínio autorizado: o seu domínio (ex.: `dominobrasil.online`).
+   - Links da Política de Privacidade e dos Termos: `https://dominobrasil.online/privacidade.html` e `/termos.html`.
    - Escopos: só os básicos (`openid`, `email`, `profile`).
    - Publique o app (status **Em produção**). Como ele só usa escopos básicos, não precisa de verificação demorada.
 3. Vá em **Credenciais → Criar credenciais → ID do cliente OAuth**:
    - Tipo: **Aplicativo da Web**.
-   - **Origens JavaScript autorizadas**: `https://seudominio`, `https://domino-xxx.pages.dev` (se usar) e `http://localhost:5173` (para testar no PC).
+   - **Origens JavaScript autorizadas**: `https://dominobrasil.online`, `https://domino-xxx.pages.dev` (se usar) e `http://localhost:5173` (para testar no PC).
    - Não precisa preencher "URIs de redirecionamento".
 4. Copie o **ID do cliente** (termina em `.apps.googleusercontent.com`) e coloque:
    - no Render, como variável `GOOGLE_CLIENT_ID`;

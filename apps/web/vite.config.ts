@@ -8,7 +8,7 @@ import react from '@vitejs/plugin-react';
  * e gera robots.txt, sitemap.xml e ads.txt (exigido pelo AdSense).
  */
 function sitePages(env: Record<string, string>): Plugin {
-  const site = (env.VITE_SITE_URL || '').replace(/\/$/, '');
+  const site = (env.VITE_SITE_URL || 'https://dominobrasil.online').replace(/\/$/, '');
   const email = env.VITE_CONTACT_EMAIL || '[defina VITE_CONTACT_EMAIL]';
   const owner = env.VITE_OWNER_NAME || 'Jordão';
   const client = env.VITE_ADSENSE_CLIENT || 'ca-pub-2378451179644882';
