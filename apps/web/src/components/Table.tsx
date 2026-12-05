@@ -11,6 +11,8 @@ import { SidePanel } from './SidePanel';
 import { sfx } from '../sound';
 import { voiceFx, resultSpeech } from '../voice';
 import { BatidaFx } from './BatidaFx';
+import { SettingsPanel } from './SettingsPanel';
+import { useSettings } from '../settings';
 import { avatarEmoji } from '@domino/engine';
 import { interstitial } from '../ads';
 
@@ -93,7 +95,6 @@ export function Table({ ctrl, onExit, roomCode }: { ctrl: GameCtrl; onExit: () =
   const { game, doMove, continueRound, deadline, msgs, send, me } = ctrl;
   const wide = useWide();
   const [picked, setPicked] = useState<T | null>(null);
-  const [muted, setMuted] = useState(sfx.isMuted());
   const [panelOpen, setPanelOpen] = useState(false);
   const [now, setNow] = useState(Date.now());
   const myTurn = game.status === 'playing' && game.current === me;
@@ -114,7 +115,8 @@ export function Table({ ctrl, onExit, roomCode }: { ctrl: GameCtrl; onExit: () =
   const panelVisible = wide ? !panelHidden : panelOpen;
   useEffect(() => { if (panelVisible) setSeenMsgs(msgs.length); }, [panelVisible, msgs.length]);
   const unread = Math.max(0, msgs.length - seenMsgs);
-  const [voiceOn, setVoiceOn] = useState(voiceFx.isOn());
+  const [cfg] = useSettings();
+  const [showSettings, setShowSettings] = useState(false);
 
   // ---- narração + "tremor" da mesa a cada jogada ----
   const feltRef = useRef<HTMLDivElement>(null);
@@ -123,10 +125,10 @@ export function Table({ ctrl, onExit, roomCode }: { ctrl: GameCtrl; onExit: () =
     const fresh = game.log.slice(spokenLog.current);
     spokenLog.current = game.log.length;
     for (const ev of fresh) {
-      if (ev.type === 'pass') voiceFx.say(ev.seat === me ? 'Você passou' : `${game.seats[ev.seat].name} passou`);
+      if (ev.type === 'pass') voiceFx.say(ev.seat === me ? 'Você passou' : `${game.seats[ev.seat].name} passou`, false, 'pass');
       if (ev.type === 'play') {
         const el = feltRef.current;
-        if (el) {
+        if (el && cfg.shake) {
           const big = ev.tile[0] === ev.tile[1];
           el.classList.remove('thud', 'thud-big'); void el.offsetWidth; el.classList.add(big ? 'thud-big' : 'thud');
         }
@@ -135,14 +137,15 @@ export function Table({ ctrl, onExit, roomCode }: { ctrl: GameCtrl; onExit: () =
   }, [game.log.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const prevTurn = useRef<number | null>(null);
   useEffect(() => {
-    if (myTurn && prevTurn.current !== me && game.board.length) voiceFx.say('Sua vez');
+    if (myTurn && prevTurn.current !== me && game.board.length) voiceFx.say('Sua vez', false, 'turn');
     prevTurn.current = game.status === 'playing' ? game.current : null;
   }, [game.current, game.status, myTurn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- efeito da batida antes do resumo da rodada ----
   const roundKey = `${game.round}-${game.status}`;
   const [fxDone, setFxDone] = useState<string | null>(game.status !== 'playing' ? roundKey : null);
-  const showFx = game.status !== 'playing' && !!game.lastResult && fxDone !== roundKey;
+  const showFx = cfg.fxBatida && game.status !== 'playing' && !!game.lastResult && fxDone !== roundKey;
+  useEffect(() => { if (!cfg.fxBatida && game.status !== 'playing') setFxDone(roundKey); }, [roundKey, cfg.fxBatida]); // eslint-disable-line react-hooks/exhaustive-deps
   const endFx = useCallback(() => setFxDone(roundKey), [roundKey]);
   const [fxDoneAt, setFxDoneAt] = useState(0);
   useEffect(() => { if (fxDone === roundKey) setFxDoneAt(Date.now()); }, [fxDone, roundKey]);
@@ -159,7 +162,7 @@ export function Table({ ctrl, onExit, roomCode }: { ctrl: GameCtrl; onExit: () =
       points: r.points,
       matchOver: game.status === 'matchOver',
       iWon: leaders > 1 ? null : game.scores[mineTeam] === max,
-    }), true);
+    }), true, 'result');
   }, [roundKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- pausa entre rodadas: avança sozinho (modo local) ou espera "Próxima" ----
@@ -174,6 +177,7 @@ export function Table({ ctrl, onExit, roomCode }: { ctrl: GameCtrl; onExit: () =
   const nextTotal = continueRound ? pause * 1000 : pause * 1000 + 2000;
 
   const bubbleFor = (seat: number) => {
+    if (!cfg.chatBubbles) return undefined;
     const m = [...msgs].reverse().find((x) => x.seat === seat && now - x.at < 3500);
     if (m) return m.text;
     if (lastEvent?.type === 'pass' && lastEvent.seat === seat) return 'Passou';
@@ -251,8 +255,9 @@ export function Table({ ctrl, onExit, roomCode }: { ctrl: GameCtrl; onExit: () =
         </div>
         <div className="top-actions">
           {roomCode && <span className="room-code" title="Código da sala">Sala <b>{roomCode}</b></span>}
-          <button className="icon-btn" onClick={() => setMuted(sfx.toggle())} title="Som"><Icon name={muted ? 'mute' : 'sound'} /></button>
-          <button className={`icon-btn ${voiceOn ? '' : 'off'}`} onClick={() => setVoiceOn(voiceFx.toggle())} title={voiceOn ? 'Desligar narração' : 'Ligar narração'}><Icon name={voiceOn ? 'voice' : 'voiceOff'} /></button>
+          <button className="icon-btn" onClick={() => sfx.toggle()} title={cfg.sounds ? 'Desligar sons' : 'Ligar sons'}><Icon name={cfg.sounds ? 'sound' : 'mute'} /></button>
+          <button className={`icon-btn ${cfg.voice ? '' : 'off'}`} onClick={() => voiceFx.toggle()} title={cfg.voice ? 'Desligar narração' : 'Ligar narração'}><Icon name={cfg.voice ? 'voice' : 'voiceOff'} /></button>
+          <button className="icon-btn" onClick={() => setShowSettings(true)} title="Configurações"><Icon name="gear" /></button>
           {wide && <button className="icon-btn" onClick={fullscreen} title="Tela cheia"><Icon name="full" /></button>}
           <button className={`icon-btn ${panelVisible ? '' : 'off'}`} onClick={wide ? togglePanel : () => setPanelOpen(true)}
             title={wide ? (panelHidden ? 'Mostrar jogadas e chat' : 'Ocultar jogadas e chat') : 'Jogadas e chat'}>
@@ -273,7 +278,7 @@ export function Table({ ctrl, onExit, roomCode }: { ctrl: GameCtrl; onExit: () =
               <Board board={game.board} origin={game.origin} lastKey={lastKey} lastFrom={lastFrom}
                 picked={picked} targets={pickedSides} onTarget={onTarget} maxUnit={wide ? 64 : 40} />
             </div>
-            {lastPlay?.type === 'play' && lastPlay.tile[0] === lastPlay.tile[1] && game.status === 'playing' && (
+            {cfg.comboTag && lastPlay?.type === 'play' && lastPlay.tile[0] === lastPlay.tile[1] && game.status === 'playing' && (
               <div className="combo-tag" key={game.log.length}>Carroça de {lastPlay.tile[0]}!</div>
             )}
             {e && (
@@ -319,6 +324,8 @@ export function Table({ ctrl, onExit, roomCode }: { ctrl: GameCtrl; onExit: () =
           </div>
         )}
       </div>
+
+      {showSettings && <SettingsPanel onClose={() => setShowSettings(false)} />}
 
       {showFx && res && (
         <BatidaFx kind={res.kind} onDone={endFx} good={res.winnerTeam === null ? null : res.winnerTeam === myTeam}

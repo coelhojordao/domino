@@ -1,6 +1,8 @@
 // Sons sintetizados (sem arquivos de áudio): batida da peça, passe, compra, vitória.
+import { settings } from './settings';
+
 let ctx: AudioContext | null = null;
-let muted = localStorage.getItem('muted') === '1';
+const isMuted = () => !settings.get().sounds;
 
 function ac() {
   if (!ctx) ctx = new AudioContext();
@@ -9,7 +11,7 @@ function ac() {
 }
 
 function noiseHit(freq: number, dur: number, gain: number) {
-  if (muted) return;
+  if (isMuted()) return;
   const c = ac();
   const len = Math.floor(c.sampleRate * dur);
   const buf = c.createBuffer(1, len, c.sampleRate);
@@ -25,7 +27,7 @@ function noiseHit(freq: number, dur: number, gain: number) {
 }
 
 function tone(freqs: number[], step = 0.09) {
-  if (muted) return;
+  if (isMuted()) return;
   const c = ac();
   freqs.forEach((fr, i) => {
     const o = c.createOscillator(); const g = c.createGain();
@@ -44,6 +46,6 @@ export const sfx = {
   draw: () => noiseHit(900, 0.08, 0.5),
   win: () => tone([523, 659, 784, 1047]),
   lose: () => tone([392, 330, 262]),
-  isMuted: () => muted,
-  toggle: () => { muted = !muted; localStorage.setItem('muted', muted ? '1' : '0'); return muted; },
+  isMuted,
+  toggle: () => { settings.set({ sounds: isMuted() }); return isMuted(); },
 };

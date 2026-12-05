@@ -1,5 +1,8 @@
 // Narrador usando a voz do próprio navegador (Web Speech API): grátis e funciona sem internet.
-let enabled = (() => { try { return localStorage.getItem('voice') !== '0'; } catch { return true; } })();
+import { settings } from './settings';
+
+export type VoiceKind = 'pass' | 'turn' | 'result';
+const KIND_KEY = { pass: 'voicePass', turn: 'voiceTurn', result: 'voiceResult' } as const;
 let voice: SpeechSynthesisVoice | null = null;
 
 function pickVoice() {
@@ -19,8 +22,9 @@ if ('speechSynthesis' in window) {
 
 export const voiceFx = {
   /** Fala uma frase. `urgent` corta o que estava falando (ex.: resultado da rodada). */
-  say(text: string, urgent = false) {
-    if (!enabled || !('speechSynthesis' in window)) return;
+  say(text: string, urgent = false, kind?: VoiceKind) {
+    const s = settings.get();
+    if (!s.voice || (kind && !s[KIND_KEY[kind]]) || !('speechSynthesis' in window)) return;
     try {
       if (urgent) speechSynthesis.cancel();
       // não deixa acumular fila de falas atrasadas
@@ -33,13 +37,15 @@ export const voiceFx = {
       speechSynthesis.speak(u);
     } catch { /* navegador sem suporte */ }
   },
-  isOn: () => enabled,
+  isOn: () => settings.get().voice,
   toggle() {
-    enabled = !enabled;
-    try { localStorage.setItem('voice', enabled ? '1' : '0'); } catch { /* ignora */ }
-    if (!enabled && 'speechSynthesis' in window) speechSynthesis.cancel();
-    return enabled;
+    const on = !settings.get().voice;
+    settings.set({ voice: on });
+    if (!on && 'speechSynthesis' in window) speechSynthesis.cancel();
+    return on;
   },
+  /** Frase de exemplo para testar a voz nas configurações. */
+  test() { voiceFx.say('Bateu de lá e lô! Mais três pontos para nós.', true); },
 };
 
 const KIND_SPEECH: Record<string, string> = {

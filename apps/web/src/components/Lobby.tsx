@@ -5,6 +5,8 @@ import { AdSlot } from './AdSlot';
 import { Hall, PlayerAvatar } from './Hall';
 import { api, usePlayer } from '../player';
 import { GoogleButton } from './GoogleButton';
+import { SettingsPanel } from './SettingsPanel';
+import { Icon } from './Icon';
 
 export interface LobbyResult { config: GameConfig; level: BotLevel; name: string }
 export type OnlineRequest =
@@ -38,6 +40,7 @@ export function Lobby({ onPlay, onOnline, error }: {
   const set = (p: Partial<GameConfig>) => setConfig((c) => ({ ...c, ...p }));
   const player = usePlayer(name);
   const [hall, setHall] = useState<null | 'perfil' | 'ranking' | 'loja'>(null);
+  const [showSettings, setShowSettings] = useState(false);
   const [online, setOnline] = useState(0);
   useEffect(() => {
     const load = () => api.online().then((o) => setOnline(o.online)).catch(() => setOnline(0));
@@ -101,9 +104,11 @@ export function Lobby({ onPlay, onOnline, error }: {
         <div className="pb-actions">
           <button className="btn-ghost" onClick={() => setHall('ranking')}>🏆 Ranking</button>
           <button className="btn-ghost" onClick={() => setHall('loja')}>🛍️ Loja</button>
+          <button className="btn-ghost icon-only" onClick={() => setShowSettings(true)} title="Configurações"><Icon name="gear" size={18} /></button>
         </div>
         {online >= 2 && <span className="online-dot">{online} jogando agora</span>}
       </div>
+      {showSettings && <SettingsPanel onClose={() => setShowSettings(false)} />}
       {hall && <Hall player={player} initialTab={hall} onClose={() => setHall(null)} onGoogle={onGoogle} />}
 
       {gErr && <div className="error-box">{gErr}</div>}
