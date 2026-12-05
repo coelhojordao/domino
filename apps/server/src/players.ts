@@ -1,11 +1,7 @@
 import { createHash } from 'node:crypto';
 import postgres from 'postgres';
 import { OAuth2Client } from 'google-auth-library';
-import {
-  catalogItem, levelFromXp, rankingPoints, REWARDS, DAILY_REWARDS, missionsForDay, MISSIONS,
-  type ItemSlot, type MatchFacts,
-} from '@domino/engine';
-import { censor, cleanNickname } from './moderation';
+import { catalogItem, levelFromXp, rankingPoints, REWARDS, type ItemSlot } from '@domino/engine';
 
 /**
  * Jogadores, estatísticas, loja e ranking semanal (Postgres no Neon).
@@ -18,11 +14,7 @@ export const dbEnabled = !!sql;
 /** O navegador guarda um token secreto aleatório; no banco fica só o hash dele. */
 const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
 const validToken = (t: unknown): t is string => typeof t === 'string' && t.length >= 20 && t.length <= 100;
-const cleanNick = (n: unknown) => { const v = String(n ?? '').replace(/[<>]/g, '').trim().slice(0, 16); return v ? cleanNickname(v) : ''; };
-
-/** Data de hoje no horário de Brasília (AAAA-MM-DD): vira o dia do bônus e das missões. */
-export const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
-const yesterday = () => new Date(Date.now() - 86_400_000).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+const cleanNick = (n: unknown) => String(n ?? '').replace(/[<>]/g, '').trim().slice(0, 16);
 
 // semana começa na segunda-feira, horário de Brasília
 const WEEK = sql ? sql`(date_trunc('week', now() at time zone 'America/Sao_Paulo'))::date` : null;
@@ -45,9 +37,6 @@ export interface Profile {
   week: { points: number; games: number; wins: number; position: number | null };
   /** conta ligada ao Google */
   google: boolean;
-  daily: { available: boolean; streak: number; nextDay: number; rewards: number[] };
-  missions: { key: string; title: string; goal: number; progress: number; reward: number; claimed: boolean }[];
-  chatBannedUntil: string | null;
 }
 
 type Row = Record<string, any>;
@@ -78,9 +67,6 @@ async function toProfile(r: Row): Promise<Profile> {
     adRewardsLeft: Math.max(0, REWARDS.adPerDay - adsToday),
     week: w ? { points: w.points, games: w.games, wins: w.wins, position: w.points > 0 ? w.position : null } : { points: 0, games: 0, wins: 0, position: null },
     google: !!r.google_sub,
-    daily: dailyInfo(r),
-    missions: await missionsOf(r.id),
-    chatBannedUntil: r.chat_banned_until && new Date(r.chat_banned_until) > new Date() ? new Date(r.chat_banned_until).toISOString() : null,
   };
 }
 
@@ -175,8 +161,6 @@ export async function adReward(token: unknown): Promise<Profile> {
 
 export interface MatchResult {
   playerId: string;
-  mode: MatchFacts['mode'];
-  kind: MatchFacts['kind'];
   won: boolean;
   roundsWon: number; // rodadas ganhas pelo time
   batidas: Partial<Record<'simples' | 'carroca' | 'la-e-lo' | 'cruzada' | 'cinco-carrocas' | 'trancado', number>>;
@@ -215,26 +199,66 @@ export async function recordMatch(m: MatchResult) {
         games = weekly_scores.games + 1,
         wins = weekly_scores.wins + excluded.wins`;
   });
-  await advanceMissions(m.playerId, { won: m.won, roundsWon: m.roundsWon, batidas: m.batidas, mode: m.mode, kind: m.kind });
+  invalidateRanking();
   return { coins, points };
+}
+
+/** Segunda-feira da semana atual (horário de Brasília), calculada sem ir ao banco. */
+function weekBounds() {
+  const today = new Date(Date.now() - 3 * 3600_000); // Brasília (UTC-3, sem horário de verão)
+  const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  const end = new Date(d.getTime() + 7 * 86_400_000);
+  return { weekStart: d.toISOString().slice(0, 10), endsAt: end.toISOString().slice(0, 10) };
+}
+
+type TopRow = { id: string; position: number; nick: string; avatar: string; points: number; games: number; wins: number };
+/** O top 20 é igual para todo mundo: guarda na memória e só refaz a consulta a cada 30 s ou quando termina uma partida. */
+let topCache: { at: number; week: string; rows: TopRow[] } | null = null;
+const TOP_TTL = 30_000;
+export function invalidateRanking() { topCache = null; }
+
+async function topOfWeek(week: string): Promise<TopRow[]> {
+  if (topCache && topCache.week === week && Date.now() - topCache.at < TOP_TTL) return topCache.rows;
+  const rows = await sql!`
+    select ws.player_id as id,
+           rank() over (order by ws.points desc)::int as position,
+           p.nick, p.equipped->>'avatar' as avatar, ws.points, ws.games, ws.wins
+    from weekly_scores ws join players p on p.id = ws.player_id
+    where ws.week_start = ${week} and ws.points > 0
+    order by ws.points desc, ws.wins desc, ws.games asc
+    limit 20`;
+  topCache = { at: Date.now(), week, rows: rows as unknown as TopRow[] };
+  return topCache.rows;
+}
+
+/** Só os pontos e a posição de quem pediu, numa consulta só (sem montar o perfil inteiro). */
+async function myWeek(token: string, week: string) {
+  const h = hashToken(token);
+  const [r] = await sql!`
+    with me as (
+      select coalesce((select player_id from player_tokens where token_hash = ${h}),
+                      (select id from players where token_hash = ${h})) as id
+    )
+    select me.id, coalesce(ws.points, 0)::int as points,
+           case when coalesce(ws.points, 0) > 0 then
+             (select count(*)::int + 1 from weekly_scores o where o.week_start = ${week} and o.points > ws.points)
+           end as position
+    from me left join weekly_scores ws on ws.player_id = me.id and ws.week_start = ${week}
+    where me.id is not null`;
+  return r ? { id: r.id as string, points: r.points as number, position: r.position as number | null } : null;
 }
 
 /** Top da semana + a posição de quem pediu. */
 export async function ranking(token: unknown) {
   if (!sql) throw new Error('db-off');
-  const top = await sql`
-    select player_id as id, posicao, nick, avatar, pontos as points, partidas as games, vitorias as wins
-    from ranking_semanal
-    where semana = ${WEEK!}
-    order by pontos desc, vitorias desc, partidas asc
-    limit 20`;
-  const [{ week_start, ends_at }] = await sql`select to_char(${WEEK!}, 'YYYY-MM-DD') as week_start, to_char(${WEEK!} + 7, 'YYYY-MM-DD') as ends_at`;
-  const me = validToken(token) ? await profileOf(token) : null;
+  const { weekStart, endsAt } = weekBounds();
+  const [top, me] = await Promise.all([topOfWeek(weekStart), validToken(token) ? myWeek(token, weekStart) : null]);
   return {
-    weekStart: week_start,
-    endsAt: ends_at,
-    top: top.map((r) => ({ position: r.posicao, nick: r.nick, avatar: r.avatar, points: r.points, games: r.games, wins: r.wins, isMe: me?.id === r.id })),
-    me: me ? { position: me.week.points > 0 ? me.week.position : null, points: me.week.points } : null,
+    weekStart,
+    endsAt,
+    top: top.map((r) => ({ position: r.position, nick: r.nick, avatar: r.avatar, points: r.points, games: r.games, wins: r.wins, isMe: me?.id === r.id })),
+    me: me ? { position: me.position, points: me.points } : null,
   };
 }
 
@@ -264,7 +288,6 @@ export async function googleLogin(token: unknown, credential: unknown, nick: unk
 
 /** Liga o aparelho ao Google já verificado (separado para poder testar sem o Google). */
 export async function linkGoogle(token: string, sub: string, nick: unknown): Promise<Profile> {
-  if (!sql) throw new Error('db-off');
   const current = await byToken(token) ?? (await login(token, nick), await byToken(token))!;
   const [owner] = await sql`select * from players where google_sub = ${sub}`;
   if (!owner) {
@@ -290,92 +313,3 @@ async function linkDevice(token: string, playerId: string) {
   await sql!`insert into player_tokens (token_hash, player_id) values (${hashToken(token)}, ${playerId})
     on conflict (token_hash) do update set player_id = excluded.player_id`;
 }
-
-// ------------------------------------------------------------------ bônus diário
-
-const dayStr = (d: unknown) => (d ? new Date(d as string).toISOString().slice(0, 10) : null);
-
-function dailyInfo(r: Row) {
-  const last = dayStr(r.daily_last);
-  const available = last !== today();
-  // sequência continua se pegou ontem; senão recomeça
-  const nextStreak = last === yesterday() ? r.daily_streak + 1 : last === today() ? r.daily_streak : 1;
-  return { available, streak: r.daily_streak, nextDay: ((nextStreak - 1) % DAILY_REWARDS.length) + 1, rewards: DAILY_REWARDS };
-}
-
-export async function claimDaily(token: unknown) {
-  const id = await idOf(token);
-  const [r] = await sql!`select * from players where id = ${id}`;
-  const info = dailyInfo(r);
-  if (!info.available) throw new Error('ja-pegou');
-  const streak = dayStr(r.daily_last) === yesterday() ? r.daily_streak + 1 : 1;
-  const reward = DAILY_REWARDS[(streak - 1) % DAILY_REWARDS.length];
-  const [u] = await sql!`
-    update players set coins = coins + ${reward}, daily_streak = ${streak}, daily_last = ${today()}
-    where id = ${id} and (daily_last is distinct from ${today()}::date)
-    returning *`;
-  if (!u) throw new Error('ja-pegou');
-  return { reward, streak, profile: await toProfile(u) };
-}
-
-// ------------------------------------------------------------------ missões do dia
-
-async function missionsOf(playerId: string) {
-  const day = today();
-  const defs = missionsForDay(day);
-  const rows = await sql!`select key, progress, claimed from mission_progress where player_id = ${playerId} and day = ${day}`;
-  return defs.map((d) => {
-    const r = rows.find((x) => x.key === d.key);
-    return { key: d.key, title: d.title, goal: d.goal, reward: d.reward, progress: Math.min(d.goal, r?.progress ?? 0), claimed: !!r?.claimed };
-  });
-}
-
-/** Soma o que a partida conta em cada missão do dia. */
-async function advanceMissions(playerId: string, facts: MatchFacts) {
-  const day = today();
-  for (const d of missionsForDay(day)) {
-    const n = d.count(facts);
-    if (n <= 0) continue;
-    await sql!`
-      insert into mission_progress (player_id, day, key, progress) values (${playerId}, ${day}, ${d.key}, ${Math.min(n, d.goal)})
-      on conflict (player_id, day, key) do update set progress = least(${d.goal}, mission_progress.progress + ${n})`;
-  }
-}
-
-export async function claimMission(token: unknown, key: unknown) {
-  const id = await idOf(token);
-  const def = missionsForDay(today()).find((m) => m.key === key) ?? null;
-  if (!def) throw new Error('missao');
-  const [m] = await sql!`
-    update mission_progress set claimed = true
-    where player_id = ${id} and day = ${today()} and key = ${def.key} and progress >= ${def.goal} and not claimed
-    returning key`;
-  if (!m) throw new Error('incompleta');
-  const [u] = await sql!`update players set coins = coins + ${def.reward} where id = ${id} returning *`;
-  return { reward: def.reward, profile: await toProfile(u) };
-}
-void MISSIONS;
-
-// ------------------------------------------------------------------ moderação
-
-/** Denúncia de jogador. Com 3 denúncias de pessoas diferentes em 24h, o chat fica bloqueado por 24h. */
-export async function reportPlayer(reporterId: string | undefined, reportedId: string, room: string, reason: string, messages: string[]) {
-  if (!sql || reporterId === reportedId) return { banned: false };
-  await sql`insert into reports (reporter_id, reported_id, room, reason, messages)
-    values (${reporterId ?? null}, ${reportedId}, ${room}, ${reason.slice(0, 60)}, ${sql.json(messages.slice(-10))})`;
-  const [{ n }] = await sql`select count(distinct coalesce(reporter_id::text, id::text))::int as n from reports
-    where reported_id = ${reportedId} and created_at > now() - interval '24 hours'`;
-  if (n >= 3) {
-    await sql`update players set chat_banned_until = now() + interval '24 hours' where id = ${reportedId}`;
-    return { banned: true };
-  }
-  return { banned: false };
-}
-
-export async function chatBannedUntil(playerId: string | undefined) {
-  if (!sql || !playerId) return null;
-  const [r] = await sql`select chat_banned_until from players where id = ${playerId} and chat_banned_until > now()`;
-  return r ? new Date(r.chat_banned_until).getTime() : null;
-}
-
-export { censor };

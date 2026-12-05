@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CATALOG, ACHIEVEMENTS, avatarEmoji, levelFromXp, REWARDS, type ItemSlot } from '@domino/engine';
+import { CATALOG, avatarEmoji, levelFromXp, REWARDS, type ItemSlot } from '@domino/engine';
 import { api, type Profile, type Ranking } from '../player';
 import { rewarded } from '../ads';
 import { Icon } from './Icon';
@@ -28,8 +28,6 @@ function ProfileTab({ p, onGoogle, onLogout }: { p: Profile; onGoogle: (c: strin
   const curr = 8 * (lvl - 1) ** 2, next = 8 * lvl ** 2;
   const pct = Math.min(100, ((p.xp - curr) / (next - curr)) * 100);
   const winRate = p.games ? Math.round((p.wins / p.games) * 100) : 0;
-  const stats = { games: p.games, wins: p.wins, roundsWon: p.roundsWon, bestStreak: p.bestStreak, google: p.google, unlocked: p.unlocked.length, batidas: p.batidas };
-  const achieved = ACHIEVEMENTS.filter((a) => a.value(stats) >= a.goal).length;
   return (
     <div className="hall-profile">
       <div className="hp-head">
@@ -59,22 +57,6 @@ function ProfileTab({ p, onGoogle, onLogout }: { p: Profile; onGoogle: (c: strin
         <Stat label="5 carroças" value={p.batidas.cinco} />
         <Stat label="Trancado" value={p.batidas.trancado} />
       </div>
-      <h4>Conquistas <small>{achieved}/{ACHIEVEMENTS.length}</small></h4>
-      <div className="ach-grid">
-        {ACHIEVEMENTS.map((a) => {
-          const v = Math.min(a.goal, a.value(stats));
-          const ok = v >= a.goal;
-          return (
-            <div key={a.key} className={`ach ${ok ? 'ok' : ''}`} title={a.desc}>
-              <span className="ach-icon">{a.icon}</span>
-              <b>{a.title}</b>
-              <small>{a.desc}</small>
-              {!ok && a.goal > 1 && <div className="ach-bar"><div style={{ width: `${(v / a.goal) * 100}%` }} /><em>{v}/{a.goal}</em></div>}
-            </div>
-          );
-        })}
-      </div>
-
       <div className="account-box">
         {p.google ? (
           <>
@@ -95,11 +77,28 @@ function ProfileTab({ p, onGoogle, onLogout }: { p: Profile; onGoogle: (c: strin
   );
 }
 
+const RANK_KEY = 'rankingCache';
+function readRankingCache(): Ranking | null {
+  try {
+    const c = JSON.parse(localStorage.getItem(RANK_KEY) ?? 'null') as { at: number; data: Ranking } | null;
+    // cache de outra semana não serve
+    return c && Date.now() - c.at < 24 * 3600_000 && new Date(c.data.endsAt + 'T00:00:00').getTime() > Date.now() ? c.data : null;
+  } catch { return null; }
+}
+function writeRankingCache(data: Ranking) {
+  try { localStorage.setItem(RANK_KEY, JSON.stringify({ at: Date.now(), data })); } catch { /* */ }
+}
+
 function RankingTab() {
-  const [r, setR] = useState<Ranking | null>(null);
+  // mostra na hora o último ranking salvo e atualiza por trás
+  const [r, setR] = useState<Ranking | null>(() => readRankingCache());
   const [err, setErr] = useState(false);
-  useEffect(() => { api.ranking().then(setR).catch(() => setErr(true)); }, []);
-  if (err) return <div className="hall-empty">Não deu para carregar o ranking agora.</div>;
+  useEffect(() => {
+    api.ranking()
+      .then((x) => { setR(x); writeRankingCache(x); })
+      .catch(() => setErr(true));
+  }, []);
+  if (err && !r) return <div className="hall-empty">Não deu para carregar o ranking agora.</div>;
   if (!r) return <div className="hall-empty"><div className="spinner" /></div>;
   const ends = new Date(r.endsAt + 'T00:00:00');
   const days = Math.max(0, Math.ceil((ends.getTime() - Date.now()) / 86_400_000));
