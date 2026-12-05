@@ -7,7 +7,7 @@
  */
 import { sfx } from './sound';
 
-export const AD_CLIENT = (import.meta.env.VITE_ADSENSE_CLIENT as string | undefined) || '';
+export const AD_CLIENT = (import.meta.env.VITE_ADSENSE_CLIENT as string | undefined) || 'ca-pub-2378451179644882';
 export const AD_SLOTS = {
   banner: (import.meta.env.VITE_AD_SLOT_BANNER as string | undefined) || '',
   box: (import.meta.env.VITE_AD_SLOT_BOX as string | undefined) || '',
