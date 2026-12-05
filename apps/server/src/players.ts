@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import postgres from 'postgres';
+import { OAuth2Client } from 'google-auth-library';
 import { catalogItem, levelFromXp, rankingPoints, REWARDS, type ItemSlot } from '@domino/engine';
 
 /**
@@ -34,6 +35,8 @@ export interface Profile {
   equipped: { tile: string; table: string; avatar: string };
   adRewardsLeft: number;
   week: { points: number; games: number; wins: number; position: number | null };
+  /** conta ligada ao Google */
+  google: boolean;
 }
 
 type Row = Record<string, any>;
@@ -61,12 +64,27 @@ async function toProfile(r: Row): Promise<Profile> {
     equipped: r.equipped,
     adRewardsLeft: Math.max(0, REWARDS.adPerDay - adsToday),
     week: w ? { points: w.points, games: w.games, wins: w.wins, position: w.points > 0 ? w.position : null } : { points: 0, games: 0, wins: 0, position: null },
+    google: !!r.google_sub,
   };
 }
 
+/**
+ * Acha o jogador do aparelho. Um aparelho pode estar ligado a outra conta (login com Google
+ * em mais de um aparelho) pela tabela player_tokens; senão vale a conta automática dele.
+ */
 async function byToken(token: string) {
-  const [r] = await sql!`select * from players where token_hash = ${hashToken(token)}`;
+  const h = hashToken(token);
+  const [linked] = await sql!`select p.* from player_tokens t join players p on p.id = t.player_id where t.token_hash = ${h}`;
+  if (linked) return linked as Row;
+  const [r] = await sql!`select * from players where token_hash = ${h}`;
   return r as Row | undefined;
+}
+
+async function idOf(token: unknown) {
+  if (!sql || !validToken(token)) throw new Error('token');
+  const r = await byToken(token);
+  if (!r) throw new Error('token');
+  return r.id as string;
 }
 
 /** Entra (ou cria a conta automática) e atualiza o apelido. */
@@ -74,10 +92,12 @@ export async function login(token: unknown, nick: unknown): Promise<Profile> {
   if (!sql) throw new Error('db-off');
   if (!validToken(token)) throw new Error('token');
   const n = cleanNick(nick) || 'Jogador';
-  const [r] = await sql`
-    insert into players (token_hash, nick) values (${hashToken(token)}, ${n})
-    on conflict (token_hash) do update set nick = ${n}, last_seen = now()
-    returning *`;
+  const existing = await byToken(token);
+  if (existing) {
+    const [r] = await sql`update players set nick = ${n}, last_seen = now() where id = ${existing.id} returning *`;
+    return toProfile(r);
+  }
+  const [r] = await sql`insert into players (token_hash, nick) values (${hashToken(token)}, ${n}) returning *`;
   return toProfile(r);
 }
 
@@ -97,25 +117,25 @@ export async function identify(token: unknown): Promise<{ id: string; avatar: st
 }
 
 export async function buy(token: unknown, itemId: unknown): Promise<Profile> {
-  if (!sql || !validToken(token)) throw new Error('token');
+  const id = await idOf(token);
   const it = catalogItem(String(itemId));
   if (!it) throw new Error('item');
-  const [r] = await sql`
+  const [r] = await sql!`
     update players set coins = coins - ${it.price}, unlocked = array_append(unlocked, ${it.id})
-    where token_hash = ${hashToken(token)} and coins >= ${it.price} and not (${it.id} = any(unlocked))
+    where id = ${id} and coins >= ${it.price} and not (${it.id} = any(unlocked))
     returning *`;
   if (!r) throw new Error('saldo');
   return toProfile(r);
 }
 
 export async function equip(token: unknown, itemId: unknown): Promise<Profile> {
-  if (!sql || !validToken(token)) throw new Error('token');
+  const id = await idOf(token);
   const it = catalogItem(String(itemId));
   if (!it) throw new Error('item');
   const slot: ItemSlot = it.slot;
-  const [r] = await sql`
+  const [r] = await sql!`
     update players set equipped = jsonb_set(equipped, ${[slot]}, to_jsonb(${it.key}::text))
-    where token_hash = ${hashToken(token)} and ${it.id} = any(unlocked)
+    where id = ${id} and ${it.id} = any(unlocked)
     returning *`;
   if (!r) throw new Error('bloqueado');
   return toProfile(r);
@@ -123,13 +143,13 @@ export async function equip(token: unknown, itemId: unknown): Promise<Profile> {
 
 /** Moedas por anúncio recompensado, com limite diário. */
 export async function adReward(token: unknown): Promise<Profile> {
-  if (!sql || !validToken(token)) throw new Error('token');
-  const [r] = await sql`
+  const id = await idOf(token);
+  const [r] = await sql!`
     update players set
       coins = coins + ${REWARDS.adCoins},
       ad_rewards_count = case when ad_rewards_day = current_date then ad_rewards_count + 1 else 1 end,
       ad_rewards_day = current_date
-    where token_hash = ${hashToken(token)}
+    where id = ${id}
       and (ad_rewards_day is distinct from current_date or ad_rewards_count < ${REWARDS.adPerDay})
     returning *`;
   if (!r) throw new Error('limite');
@@ -196,4 +216,52 @@ export async function ranking(token: unknown) {
     top: top.map((r, i) => ({ position: i + 1, nick: r.nick, avatar: r.avatar, points: r.points, games: r.games, wins: r.wins, isMe: me?.id === r.id })),
     me: me ? { position: me.week.points > 0 ? me.week.position : null, points: me.week.points } : null,
   };
+}
+
+// ------------------------------------------------------------------ login com Google (opcional)
+
+export const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
+const oauth = GOOGLE_CLIENT_ID ? new OAuth2Client(GOOGLE_CLIENT_ID) : null;
+
+/**
+ * Liga o aparelho a uma conta Google.
+ * - Se o Google ainda não tem conta no jogo: a conta atual (com todo o progresso) passa a ser dele.
+ * - Se já tem (entrou em outro aparelho antes): este aparelho passa a usar aquela conta.
+ * Guardamos só o identificador do Google (sub), nunca e-mail ou nome.
+ */
+export async function googleLogin(token: unknown, credential: unknown, nick: unknown): Promise<Profile> {
+  if (!sql) throw new Error('db-off');
+  if (!oauth) throw new Error('google-off');
+  if (!validToken(token) || typeof credential !== 'string') throw new Error('token');
+  let sub: string | undefined;
+  try {
+    const ticket = await oauth.verifyIdToken({ idToken: credential, audience: GOOGLE_CLIENT_ID });
+    sub = ticket.getPayload()?.sub;
+  } catch { throw new Error('google-invalido'); }
+  if (!sub) throw new Error('google-invalido');
+  return linkGoogle(token, sub, nick);
+}
+
+/** Liga o aparelho ao Google já verificado (separado para poder testar sem o Google). */
+export async function linkGoogle(token: string, sub: string, nick: unknown): Promise<Profile> {
+  const current = await byToken(token) ?? (await login(token, nick), await byToken(token))!;
+  const [owner] = await sql`select * from players where google_sub = ${sub}`;
+  if (!owner) {
+    if (current.google_sub && current.google_sub !== sub) {
+      // este aparelho estava numa conta de outro Google: começa uma conta nova ligada a este Google
+      const [fresh] = await sql`insert into players (token_hash, nick, google_sub) values (${'g:' + sub}, ${cleanNick(nick) || current.nick}, ${sub}) returning *`;
+      await linkDevice(token, fresh.id);
+      return toProfile(fresh);
+    }
+    const [r] = await sql`update players set google_sub = ${sub}, last_seen = now() where id = ${current.id} returning *`;
+    return toProfile(r);
+  }
+  if (owner.id !== current.id) await linkDevice(token, owner.id);
+  const [r] = await sql`update players set last_seen = now() where id = ${owner.id} returning *`;
+  return toProfile(r);
+}
+
+async function linkDevice(token: string, playerId: string) {
+  await sql!`insert into player_tokens (token_hash, player_id) values (${hashToken(token)}, ${playerId})
+    on conflict (token_hash) do update set player_id = excluded.player_id`;
 }

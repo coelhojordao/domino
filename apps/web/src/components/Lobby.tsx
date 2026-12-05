@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_CONFIG, type BotLevel, type GameConfig, type Mode, type Scoring } from '@domino/engine';
 import { Tile } from './Tile';
 import { AdSlot } from './AdSlot';
 import { Hall, PlayerAvatar } from './Hall';
 import { api, usePlayer } from '../player';
+import { GoogleButton } from './GoogleButton';
 
 export interface LobbyResult { config: GameConfig; level: BotLevel; name: string }
 export type OnlineRequest =
@@ -45,6 +46,23 @@ export function Lobby({ onPlay, onOnline, error }: {
     return () => clearInterval(i);
   }, []);
   const p = player.profile;
+  // apelido é obrigatório (mínimo 2 letras); o login com Google é opcional
+  const nickOk = name.trim().length >= 2;
+  const [nickWarn, setNickWarn] = useState(false);
+  const nickRef = useRef<HTMLInputElement>(null);
+  const needNick = (fn: () => void) => () => {
+    if (!nickOk) { setNickWarn(true); nickRef.current?.focus(); nickRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+    fn();
+  };
+  const changeNick = (v: string) => { setName(v); if (v.trim().length >= 2) setNickWarn(false); try { localStorage.setItem('nick', v.trim()); } catch { /* sem storage */ } };
+  const [gErr, setGErr] = useState('');
+  const onGoogle = async (credential: string) => {
+    setGErr('');
+    try {
+      const prof = await player.google(credential);
+      if (!nickOk && prof.nick) changeNick(prof.nick); // aparelho novo: recupera o apelido da conta
+    } catch { setGErr('Não foi possível entrar com o Google. Tente de novo.'); }
+  };
 
   const save = () => {
     const r = { config, level, name: name.trim() || 'Você' };
@@ -73,22 +91,26 @@ export function Lobby({ onPlay, onOnline, error }: {
           <span className="pb-name">{name || 'Seu apelido'}<small>{p ? `Nível ${p.level} · ${p.week.points} pts na semana` : player.offline ? 'Progresso offline' : 'Carregando…'}</small></span>
         </button>
         {p && <button className="coins" onClick={() => setHall('loja')} title="Loja"><span className="coin" />{p.coins}</button>}
+        {p && !p.google && <GoogleButton onCredential={onGoogle} compact />}
+        {p?.google && <span className="g-chip" title="Progresso salvo na sua conta Google">✓ Conta Google</span>}
         <div className="pb-actions">
           <button className="btn-ghost" onClick={() => setHall('ranking')}>🏆 Ranking</button>
           <button className="btn-ghost" onClick={() => setHall('loja')}>🛍️ Loja</button>
         </div>
         {online >= 2 && <span className="online-dot">{online} jogando agora</span>}
       </div>
-      {hall && <Hall player={player} initialTab={hall} onClose={() => setHall(null)} />}
+      {hall && <Hall player={player} initialTab={hall} onClose={() => setHall(null)} onGoogle={onGoogle} />}
 
+      {gErr && <div className="error-box">{gErr}</div>}
       {error && <div className="error-box">{error}</div>}
       {code && <div className="invite-box">Você foi convidado para a sala <b>{code}</b>. Escolha seu apelido e clique em <b>Entrar</b>.</div>}
       <AdSlot kind="banner" />
 
       <section className="card">
         <label className="field">
-          <span>Seu apelido</span>
-          <input value={name} maxLength={16} placeholder="Ex.: Rei da Carroça" onChange={(e) => { setName(e.target.value); try { localStorage.setItem('nick', e.target.value.trim()); } catch { /* navegador sem storage */ } }} />
+          <span>Seu apelido <em className="req">obrigatório</em></span>
+          <input ref={nickRef} className={nickWarn ? 'invalid' : ''} value={name} maxLength={16} placeholder="Ex.: Rei da Carroça" onChange={(e) => changeNick(e.target.value)} />
+          {nickWarn && <small className="warn">Escolha um apelido com pelo menos 2 letras para jogar.</small>}
         </label>
 
         <div className="field">
@@ -159,18 +181,18 @@ export function Lobby({ onPlay, onOnline, error }: {
           <Seg<BotLevel> value={level} onChange={setLevel} options={[
             { v: 'facil', label: 'Fácil' }, { v: 'medio', label: 'Médio' }, { v: 'dificil', label: 'Difícil' },
           ]} />
-          <button className="btn-play" onClick={start}>Jogar agora</button>
+          <button className="btn-play" onClick={needNick(start)}>Jogar agora</button>
         </div>
         <div className="mode-card">
           <h3>🌎 Sala pública</h3>
           <p>Joga com gente de todo lugar na modalidade escolhida. Se faltar gente em 15s, bots completam a mesa.</p>
-          <button className="btn-play alt" onClick={() => onOnline({ type: 'public', mode: config.mode, name: nick() })}>Procurar mesa</button>
+          <button className="btn-play alt" onClick={needNick(() => onOnline({ type: 'public', mode: config.mode, name: nick() }))}>Procurar mesa</button>
         </div>
         <div className="mode-card">
           <h3>🔒 Sala privada</h3>
           <p>Cria uma sala com as regras acima e manda o link para os amigos.</p>
-          <button className="btn-play alt" onClick={() => onOnline({ type: 'create', config, level, name: nick() })}>Criar sala</button>
-          <form className="join-code" onSubmit={(e) => { e.preventDefault(); if (code.trim()) onOnline({ type: 'join', code, name: nick() }); }}>
+          <button className="btn-play alt" onClick={needNick(() => onOnline({ type: 'create', config, level, name: nick() }))}>Criar sala</button>
+          <form className="join-code" onSubmit={(e) => { e.preventDefault(); if (code.trim()) needNick(() => onOnline({ type: 'join', code, name: nick() }))(); }}>
             <input value={code} maxLength={8} placeholder="Código" onChange={(e) => setCode(e.target.value.toUpperCase())} />
             <button type="submit">Entrar</button>
           </form>

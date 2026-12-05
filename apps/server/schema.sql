@@ -9,3 +9,8 @@ create table if not exists players (
 create table if not exists weekly_scores (player_id uuid not null references players(id) on delete cascade, week_start date not null,
   points int not null default 0, games int not null default 0, wins int not null default 0, primary key (player_id, week_start));
 create index if not exists weekly_scores_rank_idx on weekly_scores (week_start, points desc);
+create table if not exists player_tokens (
+  token_hash text primary key,
+  player_id uuid not null references players(id) on delete cascade,
+  created_at timestamptz not null default now()
+);

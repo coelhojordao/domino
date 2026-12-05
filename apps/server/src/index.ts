@@ -39,6 +39,9 @@ const server = new Server({
     app.get('/', (_req, res) => { res.type('text').send('Servidor do Dominó online ✔'); });
     app.get('/api/online', (_req, res) => { res.json({ online: presence.online, db: players.dbEnabled }); });
     app.post('/api/me', wrap((req) => players.login(req.body?.token, req.body?.nick)));
+    app.post('/api/google', wrap((req) => players.googleLogin(req.body?.token, req.body?.credential, req.body?.nick)));
+    // o site pega daqui o Client ID do Google, assim só o servidor precisa ser configurado
+    app.get('/api/config', (_req, res) => { res.json({ googleClientId: players.GOOGLE_CLIENT_ID || null }); });
     app.post('/api/buy', wrap((req) => players.buy(req.body?.token, req.body?.item)));
     app.post('/api/equip', wrap((req) => players.equip(req.body?.token, req.body?.item)));
     app.post('/api/ad-reward', wrap((req) => players.adReward(req.body?.token)));
@@ -56,4 +59,5 @@ server.define('solo', DominoRoom, { kind: 'solo' });
 server.listen(port).then(() => {
   console.log(`Servidor do dominó rodando na porta ${port}`);
   console.log(players.dbEnabled ? 'Banco de dados: conectado (progresso e ranking ativos)' : 'Banco de dados: DESLIGADO (defina DATABASE_URL)');
+  console.log(players.GOOGLE_CLIENT_ID ? 'Login com Google: ativo' : 'Login com Google: desligado (defina GOOGLE_CLIENT_ID)');
 });

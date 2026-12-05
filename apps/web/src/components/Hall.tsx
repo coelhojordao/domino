@@ -4,6 +4,7 @@ import { api, type Profile, type Ranking } from '../player';
 import { rewarded } from '../ads';
 import { Icon } from './Icon';
 import { Tile } from './Tile';
+import { GoogleButton } from './GoogleButton';
 import { AdSlot } from './AdSlot';
 
 type Tab = 'perfil' | 'ranking' | 'loja';
@@ -21,7 +22,8 @@ function Stat({ label, value }: { label: string; value: number | string }) {
   return <div className="stat"><b>{value}</b><span>{label}</span></div>;
 }
 
-function ProfileTab({ p }: { p: Profile }) {
+function ProfileTab({ p, onGoogle, onLogout }: { p: Profile; onGoogle: (c: string) => void; onLogout: () => void }) {
+  const [confirm, setConfirm] = useState(false);
   const lvl = p.level;
   const curr = 8 * (lvl - 1) ** 2, next = 8 * lvl ** 2;
   const pct = Math.min(100, ((p.xp - curr) / (next - curr)) * 100);
@@ -54,6 +56,21 @@ function ProfileTab({ p }: { p: Profile }) {
         <Stat label="Cruzada" value={p.batidas.cruzada} />
         <Stat label="5 carroças" value={p.batidas.cinco} />
         <Stat label="Trancado" value={p.batidas.trancado} />
+      </div>
+      <div className="account-box">
+        {p.google ? (
+          <>
+            <div><b>✓ Conta Google conectada</b><small>Seu progresso fica salvo e você pode jogar em qualquer aparelho.</small></div>
+            {confirm
+              ? <div className="row-btns"><button className="btn-ghost small" onClick={onLogout}>Sair mesmo</button><button className="btn-ghost small" onClick={() => setConfirm(false)}>Cancelar</button></div>
+              : <button className="btn-ghost small" onClick={() => setConfirm(true)}>Sair da conta Google</button>}
+          </>
+        ) : (
+          <>
+            <div><b>Salve seu progresso (opcional)</b><small>Entre com o Google para não perder moedas e ranking se trocar de celular ou limpar o navegador.</small></div>
+            <GoogleButton onCredential={onGoogle} />
+          </>
+        )}
       </div>
       <p className="hint">O progresso conta nas partidas online e contra bots no servidor. Contra bots vale metade no ranking.</p>
     </div>
@@ -165,9 +182,9 @@ function ShopTab({ p, buy, equip, adReward }: {
   );
 }
 
-export function Hall({ player, initialTab = 'perfil', onClose }: {
-  player: { profile: Profile | null; offline: boolean; buy: (id: string) => Promise<Profile>; equip: (id: string) => Promise<Profile>; adReward: () => Promise<Profile> };
-  initialTab?: Tab; onClose: () => void;
+export function Hall({ player, initialTab = 'perfil', onClose, onGoogle }: {
+  player: { profile: Profile | null; offline: boolean; buy: (id: string) => Promise<Profile>; equip: (id: string) => Promise<Profile>; adReward: () => Promise<Profile>; logout: () => Promise<Profile | null> };
+  initialTab?: Tab; onClose: () => void; onGoogle: (credential: string) => void;
 }) {
   const [tab, setTab] = useState<Tab>(initialTab);
   const p = player.profile;
@@ -187,7 +204,7 @@ export function Hall({ player, initialTab = 'perfil', onClose }: {
                 ? <>O servidor está acordando ou fora do ar.<br />O hall volta assim que ele responder.</>
                 : <div className="spinner" />}
             </div>
-          ) : tab === 'perfil' ? <ProfileTab p={p} />
+          ) : tab === 'perfil' ? <ProfileTab p={p} onGoogle={onGoogle} onLogout={() => { void player.logout(); }} />
             : tab === 'ranking' ? <RankingTab />
               : <ShopTab p={p} buy={player.buy} equip={player.equip} adReward={player.adReward} />}
         </div>

@@ -129,3 +129,31 @@ O jogo já está pronto para anúncios. Tudo fica desligado até você preencher
 - **PC:** bloco lateral abaixo do chat.
 - **Loja:** anúncio recompensado opcional (+20 moedas, até 5 por dia).
 - **Nunca durante a jogada.**
+
+## Login com Google (opcional para o jogador)
+
+O apelido é obrigatório; o login com Google é opcional e serve para o jogador não perder o progresso ao trocar de aparelho. O botão só aparece quando o servidor tem um `GOOGLE_CLIENT_ID`.
+
+1. Acesse console.cloud.google.com e crie um projeto (ex.: "Domino Online").
+2. Vá em **APIs e serviços → Tela de consentimento OAuth**:
+   - Tipo **Externo**, nome "Dominó Online", seu e-mail de suporte.
+   - Domínio autorizado: o seu domínio (ex.: `dominoonline.com.br`).
+   - Links da Política de Privacidade e dos Termos: `https://seudominio/privacidade.html` e `/termos.html`.
+   - Escopos: só os básicos (`openid`, `email`, `profile`).
+   - Publique o app (status **Em produção**). Como ele só usa escopos básicos, não precisa de verificação demorada.
+3. Vá em **Credenciais → Criar credenciais → ID do cliente OAuth**:
+   - Tipo: **Aplicativo da Web**.
+   - **Origens JavaScript autorizadas**: `https://seudominio`, `https://domino-xxx.pages.dev` (se usar) e `http://localhost:5173` (para testar no PC).
+   - Não precisa preencher "URIs de redirecionamento".
+4. Copie o **ID do cliente** (termina em `.apps.googleusercontent.com`) e coloque:
+   - no Render, como variável `GOOGLE_CLIENT_ID`;
+   - no PC, em `apps/server/.env`: `GOOGLE_CLIENT_ID=...`
+5. Reinicie o servidor. No log deve aparecer **"Login com Google: ativo"**, e o botão "Fazer login com o Google" aparece no menu e no perfil.
+
+Como funciona:
+- **Primeiro login:** a conta automática do aparelho, com moedas e ranking, passa a ser a conta Google.
+- **Outro aparelho com o mesmo Google:** o aparelho passa a usar essa conta.
+- **Sair:** o navegador volta a ter uma conta automática nova; o progresso continua guardado na conta Google.
+- **Dados guardados:** só o identificador do Google (nada de e-mail ou foto).
+
+O banco já tem a tabela `player_tokens`, criada no Neon. Para outros bancos, o esquema completo está em `apps/server/schema.sql`.

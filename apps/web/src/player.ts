@@ -21,6 +21,7 @@ export interface Profile {
   batidas: { simples: number; carroca: number; laELo: number; cruzada: number; cinco: number; trancado: number };
   streak: number; bestStreak: number; unlocked: string[]; equipped: Equipped; adRewardsLeft: number;
   week: { points: number; games: number; wins: number; position: number | null };
+  google: boolean;
 }
 export interface Ranking {
   weekStart: string; endsAt: string;
@@ -44,6 +45,8 @@ export const api = {
   adReward: () => post<Profile>('/ad-reward', {}),
   ranking: () => post<Ranking>('/ranking', {}),
   online: () => fetch(`${API}/online`).then((r) => r.json() as Promise<{ online: number; db: boolean }>),
+  config: () => fetch(`${API}/config`).then((r) => r.json() as Promise<{ googleClientId: string | null }>),
+  google: (credential: string, nick: string) => post<Profile>('/google', { credential, nick }),
 };
 
 /** Aplica pele das peças e da mesa na página inteira. */
@@ -83,8 +86,16 @@ export function usePlayer(nick: string) {
     return p;
   };
 
+  /** Sai da conta Google: este navegador ganha uma conta automática nova (o progresso fica na conta Google). */
+  const logout = async () => {
+    try { localStorage.removeItem('playerToken'); } catch { /* */ }
+    playerToken();
+    return refresh(nick);
+  };
+
   return {
-    profile, offline, refresh,
+    profile, offline, refresh, logout,
+    google: (credential: string) => run(() => api.google(credential, nick.trim() || 'Jogador')),
     buy: (id: string) => run(() => api.buy(id)),
     equip: (id: string) => run(() => api.equip(id)),
     adReward: () => run(() => api.adReward()),
