@@ -1,0 +1,92 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { DEFAULT_EQUIPPED, type Equipped } from '@domino/engine';
+
+export const SERVER_URL = (import.meta.env.VITE_SERVER_URL as string | undefined) || 'ws://localhost:2567';
+const API = SERVER_URL.replace(/^ws/, 'http') + '/api';
+
+/** Conta automática: um token secreto aleatório guardado no navegador. */
+export function playerToken() {
+  try {
+    let t = localStorage.getItem('playerToken');
+    if (!t) {
+      t = (crypto.randomUUID?.() ?? Math.random().toString(36).slice(2)) + (crypto.randomUUID?.() ?? Date.now().toString(36));
+      localStorage.setItem('playerToken', t);
+    }
+    return t;
+  } catch { return ''; }
+}
+
+export interface Profile {
+  id: string; nick: string; coins: number; xp: number; level: number; games: number; wins: number; roundsWon: number;
+  batidas: { simples: number; carroca: number; laELo: number; cruzada: number; cinco: number; trancado: number };
+  streak: number; bestStreak: number; unlocked: string[]; equipped: Equipped; adRewardsLeft: number;
+  week: { points: number; games: number; wins: number; position: number | null };
+}
+export interface Ranking {
+  weekStart: string; endsAt: string;
+  top: { position: number; nick: string; avatar: string; points: number; games: number; wins: number; isMe: boolean }[];
+  me: { position: number | null; points: number } | null;
+}
+
+async function post<T>(path: string, body: object): Promise<T> {
+  const r = await fetch(`${API}${path}`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: playerToken(), ...body }),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error ?? 'erro');
+  return data as T;
+}
+
+export const api = {
+  me: (nick: string) => post<Profile>('/me', { nick }),
+  buy: (item: string) => post<Profile>('/buy', { item }),
+  equip: (item: string) => post<Profile>('/equip', { item }),
+  adReward: () => post<Profile>('/ad-reward', {}),
+  ranking: () => post<Ranking>('/ranking', {}),
+  online: () => fetch(`${API}/online`).then((r) => r.json() as Promise<{ online: number; db: boolean }>),
+};
+
+/** Aplica pele das peças e da mesa na página inteira. */
+export function applyCosmetics(eq: Equipped) {
+  const b = document.body;
+  b.className = b.className.replace(/\b(skin|table)-\S+/g, '').trim();
+  b.classList.add(`skin-${eq.tile}`, `table-${eq.table}`);
+  try { localStorage.setItem('equipped', JSON.stringify(eq)); } catch { /* */ }
+}
+// aplica o último visual salvo já na abertura (antes do servidor responder)
+try { applyCosmetics({ ...DEFAULT_EQUIPPED, ...JSON.parse(localStorage.getItem('equipped') ?? '{}') }); } catch { applyCosmetics(DEFAULT_EQUIPPED); }
+
+/** Perfil do jogador: carrega do servidor e sincroniza o apelido. Funciona sem servidor (fica null). */
+export function usePlayer(nick: string) {
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [offline, setOffline] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+
+  const refresh = useCallback(async (n = nick) => {
+    try {
+      const p = await api.me(n.trim() || 'Jogador');
+      setProfile(p); setOffline(false); applyCosmetics(p.equipped);
+      return p;
+    } catch { setOffline(true); return null; }
+  }, [nick]);
+
+  // atualiza o apelido no servidor um pouco depois de parar de digitar
+  useEffect(() => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => { void refresh(nick); }, profile ? 900 : 0);
+    return () => clearTimeout(timer.current);
+  }, [nick]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const run = async (fn: () => Promise<Profile>) => {
+    const p = await fn();
+    setProfile(p); applyCosmetics(p.equipped);
+    return p;
+  };
+
+  return {
+    profile, offline, refresh,
+    buy: (id: string) => run(() => api.buy(id)),
+    equip: (id: string) => run(() => api.equip(id)),
+    adReward: () => run(() => api.adReward()),
+  };
+}

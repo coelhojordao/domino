@@ -1,0 +1,199 @@
+import { createHash } from 'node:crypto';
+import postgres from 'postgres';
+import { catalogItem, levelFromXp, rankingPoints, REWARDS, type ItemSlot } from '@domino/engine';
+
+/**
+ * Jogadores, estatísticas, loja e ranking semanal (Postgres no Neon).
+ * Sem DATABASE_URL o jogo continua funcionando, só não guarda progresso.
+ */
+const url = process.env.DATABASE_URL;
+export const sql = url ? postgres(url, { max: 5, idle_timeout: 20, connect_timeout: 15, ssl: url.includes('localhost') ? false : 'require' }) : null;
+export const dbEnabled = !!sql;
+
+/** O navegador guarda um token secreto aleatório; no banco fica só o hash dele. */
+const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
+const validToken = (t: unknown): t is string => typeof t === 'string' && t.length >= 20 && t.length <= 100;
+const cleanNick = (n: unknown) => String(n ?? '').replace(/[<>]/g, '').trim().slice(0, 16);
+
+// semana começa na segunda-feira, horário de Brasília
+const WEEK = sql ? sql`(date_trunc('week', now() at time zone 'America/Sao_Paulo'))::date` : null;
+
+export interface Profile {
+  id: string;
+  nick: string;
+  coins: number;
+  xp: number;
+  level: number;
+  games: number;
+  wins: number;
+  roundsWon: number;
+  batidas: { simples: number; carroca: number; laELo: number; cruzada: number; cinco: number; trancado: number };
+  streak: number;
+  bestStreak: number;
+  unlocked: string[];
+  equipped: { tile: string; table: string; avatar: string };
+  adRewardsLeft: number;
+  week: { points: number; games: number; wins: number; position: number | null };
+}
+
+type Row = Record<string, any>;
+
+async function toProfile(r: Row): Promise<Profile> {
+  const [w] = await sql!`
+    select points, games, wins,
+      (select count(*) + 1 from weekly_scores o where o.week_start = ws.week_start and o.points > ws.points)::int as position
+    from weekly_scores ws where player_id = ${r.id} and week_start = ${WEEK!}`;
+  const today = new Date().toISOString().slice(0, 10);
+  const adsToday = r.ad_rewards_day && new Date(r.ad_rewards_day).toISOString().slice(0, 10) === today ? r.ad_rewards_count : 0;
+  return {
+    id: r.id,
+    nick: r.nick,
+    coins: r.coins,
+    xp: r.xp,
+    level: levelFromXp(r.xp),
+    games: r.games,
+    wins: r.wins,
+    roundsWon: r.rounds_won,
+    batidas: { simples: r.b_simples, carroca: r.b_carroca, laELo: r.b_la_e_lo, cruzada: r.b_cruzada, cinco: r.b_cinco, trancado: r.b_trancado },
+    streak: r.streak,
+    bestStreak: r.best_streak,
+    unlocked: r.unlocked,
+    equipped: r.equipped,
+    adRewardsLeft: Math.max(0, REWARDS.adPerDay - adsToday),
+    week: w ? { points: w.points, games: w.games, wins: w.wins, position: w.points > 0 ? w.position : null } : { points: 0, games: 0, wins: 0, position: null },
+  };
+}
+
+async function byToken(token: string) {
+  const [r] = await sql!`select * from players where token_hash = ${hashToken(token)}`;
+  return r as Row | undefined;
+}
+
+/** Entra (ou cria a conta automática) e atualiza o apelido. */
+export async function login(token: unknown, nick: unknown): Promise<Profile> {
+  if (!sql) throw new Error('db-off');
+  if (!validToken(token)) throw new Error('token');
+  const n = cleanNick(nick) || 'Jogador';
+  const [r] = await sql`
+    insert into players (token_hash, nick) values (${hashToken(token)}, ${n})
+    on conflict (token_hash) do update set nick = ${n}, last_seen = now()
+    returning *`;
+  return toProfile(r);
+}
+
+export async function profileOf(token: unknown) {
+  if (!sql || !validToken(token)) return null;
+  const r = await byToken(token);
+  return r ? toProfile(r) : null;
+}
+
+/** Só o id e o avatar, usados pela sala ao entrar. */
+export async function identify(token: unknown): Promise<{ id: string; avatar: string } | null> {
+  if (!sql || !validToken(token)) return null;
+  try {
+    const r = await byToken(token);
+    return r ? { id: r.id, avatar: r.equipped?.avatar ?? 'letra' } : null;
+  } catch { return null; }
+}
+
+export async function buy(token: unknown, itemId: unknown): Promise<Profile> {
+  if (!sql || !validToken(token)) throw new Error('token');
+  const it = catalogItem(String(itemId));
+  if (!it) throw new Error('item');
+  const [r] = await sql`
+    update players set coins = coins - ${it.price}, unlocked = array_append(unlocked, ${it.id})
+    where token_hash = ${hashToken(token)} and coins >= ${it.price} and not (${it.id} = any(unlocked))
+    returning *`;
+  if (!r) throw new Error('saldo');
+  return toProfile(r);
+}
+
+export async function equip(token: unknown, itemId: unknown): Promise<Profile> {
+  if (!sql || !validToken(token)) throw new Error('token');
+  const it = catalogItem(String(itemId));
+  if (!it) throw new Error('item');
+  const slot: ItemSlot = it.slot;
+  const [r] = await sql`
+    update players set equipped = jsonb_set(equipped, ${[slot]}, to_jsonb(${it.key}::text))
+    where token_hash = ${hashToken(token)} and ${it.id} = any(unlocked)
+    returning *`;
+  if (!r) throw new Error('bloqueado');
+  return toProfile(r);
+}
+
+/** Moedas por anúncio recompensado, com limite diário. */
+export async function adReward(token: unknown): Promise<Profile> {
+  if (!sql || !validToken(token)) throw new Error('token');
+  const [r] = await sql`
+    update players set
+      coins = coins + ${REWARDS.adCoins},
+      ad_rewards_count = case when ad_rewards_day = current_date then ad_rewards_count + 1 else 1 end,
+      ad_rewards_day = current_date
+    where token_hash = ${hashToken(token)}
+      and (ad_rewards_day is distinct from current_date or ad_rewards_count < ${REWARDS.adPerDay})
+    returning *`;
+  if (!r) throw new Error('limite');
+  return toProfile(r);
+}
+
+export interface MatchResult {
+  playerId: string;
+  won: boolean;
+  roundsWon: number; // rodadas ganhas pelo time
+  batidas: Partial<Record<'simples' | 'carroca' | 'la-e-lo' | 'cruzada' | 'cinco-carrocas' | 'trancado', number>>;
+  soloVsBots: boolean;
+}
+
+/** Grava o fim de uma partida e devolve as moedas/pontos ganhos. */
+export async function recordMatch(m: MatchResult) {
+  if (!sql) return null;
+  const coins = REWARDS.coinsPerMatch + m.roundsWon * REWARDS.coinsPerRoundWon + (m.won ? REWARDS.coinsPerWin : 0);
+  const points = rankingPoints(m.roundsWon, m.won, m.soloVsBots);
+  const b = m.batidas;
+  await sql.begin(async (tx) => {
+    await tx`
+      update players set
+        games = games + 1,
+        wins = wins + ${m.won ? 1 : 0},
+        rounds_won = rounds_won + ${m.roundsWon},
+        coins = coins + ${coins},
+        xp = xp + ${points},
+        b_simples = b_simples + ${b.simples ?? 0},
+        b_carroca = b_carroca + ${b.carroca ?? 0},
+        b_la_e_lo = b_la_e_lo + ${b['la-e-lo'] ?? 0},
+        b_cruzada = b_cruzada + ${b.cruzada ?? 0},
+        b_cinco = b_cinco + ${b['cinco-carrocas'] ?? 0},
+        b_trancado = b_trancado + ${b.trancado ?? 0},
+        streak = ${m.won ? sql`streak + 1` : 0},
+        best_streak = greatest(best_streak, ${m.won ? sql`streak + 1` : 0}),
+        last_seen = now()
+      where id = ${m.playerId}`;
+    await tx`
+      insert into weekly_scores (player_id, week_start, points, games, wins)
+      values (${m.playerId}, ${WEEK!}, ${points}, 1, ${m.won ? 1 : 0})
+      on conflict (player_id, week_start) do update set
+        points = weekly_scores.points + excluded.points,
+        games = weekly_scores.games + 1,
+        wins = weekly_scores.wins + excluded.wins`;
+  });
+  return { coins, points };
+}
+
+/** Top da semana + a posição de quem pediu. */
+export async function ranking(token: unknown) {
+  if (!sql) throw new Error('db-off');
+  const top = await sql`
+    select p.id, p.nick, p.equipped->>'avatar' as avatar, ws.points, ws.games, ws.wins
+    from weekly_scores ws join players p on p.id = ws.player_id
+    where ws.week_start = ${WEEK!} and ws.points > 0
+    order by ws.points desc, ws.wins desc, ws.games asc
+    limit 20`;
+  const [{ week_start, ends_at }] = await sql`select to_char(${WEEK!}, 'YYYY-MM-DD') as week_start, to_char(${WEEK!} + 7, 'YYYY-MM-DD') as ends_at`;
+  const me = validToken(token) ? await profileOf(token) : null;
+  return {
+    weekStart: week_start,
+    endsAt: ends_at,
+    top: top.map((r, i) => ({ position: i + 1, nick: r.nick, avatar: r.avatar, points: r.points, games: r.games, wins: r.wins, isMe: me?.id === r.id })),
+    me: me ? { position: me.week.points > 0 ? me.week.position : null, points: me.week.points } : null,
+  };
+}

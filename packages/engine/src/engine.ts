@@ -89,6 +89,10 @@ export function startRound(state: GameState, rng: Rng = Math.random) {
     state.current = state.nextStarter;
     state.mustPlay = null;
   }
+
+  // Regra das 5 carroças: só olha a mão depois de distribuir (a distribuição não muda).
+  const lucky = state.seats.findIndex((s) => s.hand.filter(isDouble).length >= 5);
+  if (lucky >= 0) finishRound(state, { seat: lucky, kind: 'cinco-carrocas' });
 }
 
 export function ends(state: GameState): [number, number] | null {
@@ -194,6 +198,8 @@ export function batidaKind(state: GameState, tile: Tile, e = ends(state)): Batid
 
 export const BATIDA_POINTS: Record<BatidaKind, number> = {
   simples: 1, carroca: 2, 'la-e-lo': 3, cruzada: 4,
+  /** quem recebe 5 carroças ou mais na mão ganha a rodada na hora */
+  'cinco-carrocas': 4,
 };
 
 function finishRound(state: GameState, batida: { seat: number; kind: BatidaKind } | null) {

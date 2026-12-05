@@ -9,7 +9,11 @@
   "dependencies": {
     "@domino/engine": "*",
     "colyseus": "^0.18.12",
+    "express": "^4.22.3",
+    "postgres": "^3.4.10",
     "tsx": "^4.19.0"
   },
-  "devDependencies": { "typescript": "^5.6.0" }
+  "devDependencies": {
+    "typescript": "^5.6.0"
+  }
 }

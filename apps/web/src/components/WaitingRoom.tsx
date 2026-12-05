@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Room } from '@colyseus/sdk';
-import type { BotLevel } from '@domino/engine';
+import { avatarEmoji, type BotLevel } from '@domino/engine';
 import type { RoomSnapshot } from '../controller';
 import { Icon } from './Icon';
 import { AdSlot } from './AdSlot';
@@ -48,7 +48,7 @@ export function WaitingRoom({ room, snap, recvAt, onExit }: {
         <div className="slots">
           {snap.slots.map((s, i) => (
             <div key={i} className={`slot ${s.empty ? 'empty' : ''}`}>
-              <div className={`avatar t${team(i)}`}>{s.empty ? '?' : s.name.slice(0, 1).toUpperCase()}</div>
+              <div className={`avatar t${team(i)}`}>{s.empty ? '?' : avatarEmoji(s.avatar) ?? s.name.slice(0, 1).toUpperCase()}</div>
               <div className="slot-name">
                 {s.empty ? 'Aguardando jogador…' : s.name}
                 {i === snap.mySeat && <em> (você)</em>}

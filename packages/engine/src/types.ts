@@ -14,6 +14,8 @@ export interface GameConfig {
   rounds: number;
   /** Segundos por jogada (0 = sem limite). */
   turnSeconds: number;
+  /** Pausa entre rodadas em segundos (0 = só avança quando todos clicarem em "Próxima"). */
+  pauseSeconds: number;
 }
 
 export const DEFAULT_CONFIG: GameConfig = {
@@ -22,6 +24,7 @@ export const DEFAULT_CONFIG: GameConfig = {
   scoring: 'batidas',
   rounds: 10,
   turnSeconds: 20,
+  pauseSeconds: 5,
 };
 
 export interface PlayerSeat {
@@ -42,7 +45,7 @@ export interface PlacedTile {
 
 export type Side = 'left' | 'right';
 
-export type BatidaKind = 'simples' | 'carroca' | 'la-e-lo' | 'cruzada';
+export type BatidaKind = 'simples' | 'carroca' | 'la-e-lo' | 'cruzada' | 'cinco-carrocas';
 
 export interface RoundResult {
   /** time vencedor, ou null em empate no trancado */

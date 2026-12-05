@@ -9,7 +9,7 @@ export const QUICK_PHRASES = ['Boa jogada!', 'Vamos, parceiro!', 'Tá difícil h
 export const EMOJIS = ['👏', '😂', '😮', '😡', '🔥', '🙏', '😎', '🤝'];
 
 const KIND: Record<string, string> = {
-  simples: 'batida simples', carroca: 'batida de carroça', 'la-e-lo': 'lá-e-lô', cruzada: 'cruzada', trancado: 'jogo trancado',
+  simples: 'batida simples', carroca: 'batida de carroça', 'la-e-lo': 'lá-e-lô', cruzada: 'cruzada', trancado: 'jogo trancado', 'cinco-carrocas': '5 carroças na mão',
 };
 
 function History({ game }: { game: GameState }) {

@@ -8,6 +8,9 @@ const PATHS: Record<string, JSX.Element> = {
   bot: <><rect x="3" y="8" width="18" height="12" rx="3" /><path d="M12 8V4M9 4h6M8 14h.01M16 14h.01" /></>,
   close: <path d="M18 6 6 18M6 6l12 12" />,
   pass: <><circle cx="12" cy="12" r="9" /><path d="m5.6 5.6 12.8 12.8" /></>,
+  voice: <><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z" /><path d="M19 11a7 7 0 0 1-14 0M12 18v3" /></>,
+  voiceOff: <><path d="M9 9v3a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.7-1.3" /><path d="M17 16.9A7 7 0 0 1 5 11m14 0a7 7 0 0 1-.1 1.2M12 18v3M3 3l18 18" /></>,
+  panelClose: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M15 4v16M10 10l-2 2 2 2" /></>,
   trophy: <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM17 5h3a3 3 0 0 1-3 4M7 5H4a3 3 0 0 0 3 4" />,
 };
 

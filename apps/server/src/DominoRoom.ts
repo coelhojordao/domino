@@ -3,16 +3,20 @@ import {
   applyMove, botMove, createGame, DEFAULT_CONFIG, nextRound, seatCount, viewFor,
   type BotLevel, type GameConfig, type GameState, type Move,
 } from '@domino/engine';
+import { identify, recordMatch, type MatchResult } from './players';
+
+/** Quantos humanos estão conectados em todas as salas (para o "X jogando agora"). */
+export const presence = { online: 0 };
 
 const BOT_NAMES = ['Zé Carroça', 'Dona Lurdes', 'Tião', 'Marquinhos', 'Cida', 'Seu Bené', 'Toninho', 'Neide'];
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // sem 0/O/1/I para não confundir
 const PUBLIC_WAIT_MS = 15_000; // tempo esperando gente na sala pública antes de completar com bots
-const NEXT_ROUND_MS = 7_000;
 
-interface SeatSlot { sessionId: string | null; name: string; connected: boolean; isBot: boolean }
+interface SeatSlot { sessionId: string | null; name: string; connected: boolean; isBot: boolean; playerId?: string; avatar?: string }
 
 export interface RoomOptions {
-  kind: 'public' | 'private';
+  kind: 'public' | 'private' | 'solo';
+  token?: string;
   mode?: GameConfig['mode'];
   config?: Partial<GameConfig>;
   level?: BotLevel;
@@ -29,11 +33,14 @@ function sanitizeConfig(c: Partial<GameConfig> = {}): GameConfig {
     scoring: c.scoring === 'pontos' ? 'pontos' : 'batidas',
     rounds: Math.min(50, Math.max(1, Math.floor(Number(c.rounds) || DEFAULT_CONFIG.rounds))),
     turnSeconds: [0, 10, 20, 30].includes(Number(c.turnSeconds)) ? Number(c.turnSeconds) : 20,
+    pauseSeconds: [0, 3, 5, 10].includes(Number(c.pauseSeconds)) ? Number(c.pauseSeconds) : 5,
   };
 }
 
 export class DominoRoom extends Room {
-  kind: 'public' | 'private' = 'public';
+  kind: 'public' | 'private' | 'solo' = 'public';
+  recorded = false;
+  humansAtStart = 0;
   config: GameConfig = DEFAULT_CONFIG;
   level: BotLevel = 'medio';
   slots: SeatSlot[] = [];
@@ -45,17 +52,20 @@ export class DominoRoom extends Room {
   turnEndsAt: number | null = null;
   nextRoundAt: number | null = null;
   lastChat = new Map<string, number>();
+  /** assentos que já clicaram em "Próxima rodada" */
+  ready = new Set<number>();
 
   async onCreate(options: RoomOptions) {
-    this.kind = options.kind === 'private' ? 'private' : 'public';
+    this.kind = options.kind === 'private' || options.kind === 'solo' ? options.kind : 'public';
     this.config = this.kind === 'public'
       ? { ...DEFAULT_CONFIG, mode: sanitizeConfig({ mode: options.mode }).mode, rounds: 6, turnSeconds: 20 }
       : sanitizeConfig(options.config);
     this.level = (['facil', 'medio', 'dificil'] as const).includes(options.level as never) ? options.level! : 'medio';
     const n = seatCount(this.config);
-    this.maxClients = n;
+    this.maxClients = this.kind === 'solo' ? 1 : n;
     this.slots = Array.from({ length: n }, () => ({ sessionId: null, name: '', connected: false, isBot: false }));
 
+    if (this.kind === 'solo') await this.setPrivate(true);
     if (this.kind === 'private') {
       // código curto para mandar no WhatsApp
       this.roomId = Array.from({ length: 5 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
@@ -72,16 +82,29 @@ export class DominoRoom extends Room {
       if (data?.level && ['facil', 'medio', 'dificil'].includes(data.level)) this.level = data.level;
       this.startMatch();
     });
+    this.onMessage('ready', (client) => {
+      const seat = this.seatOf(client);
+      if (seat < 0 || this.game?.status !== 'roundOver') return;
+      this.ready.add(seat);
+      if (this.allReady()) this.advanceRound(); else this.sync();
+    });
     this.onMessage('rematch', (client) => {
       if (this.phase !== 'finished' || this.seatOf(client) < 0) return;
       this.startMatch();
     });
   }
 
-  onJoin(client: Client, options: RoomOptions) {
+  async onJoin(client: Client, options: RoomOptions) {
     const seat = this.slots.findIndex((s) => !s.sessionId && !s.isBot);
     if (seat < 0) throw new Error('Mesa cheia');
-    this.slots[seat] = { sessionId: client.sessionId, name: clean(options?.name, 16) || 'Jogador', connected: true, isBot: false };
+    const who = await identify(options?.token);
+    if (this.slots[seat].sessionId) throw new Error('Mesa cheia'); // outro entrou enquanto consultava o banco
+    this.slots[seat] = {
+      sessionId: client.sessionId, name: clean(options?.name, 16) || 'Jogador', connected: true, isBot: false,
+      playerId: who?.id, avatar: who?.avatar,
+    };
+    presence.online += 1;
+    if (this.kind === 'solo') { this.startMatch(); return; }
     if (!this.slots.some((s, i) => i !== seat && s.sessionId)) this.hostSeat = seat;
 
     if (this.kind === 'public' && this.phase === 'waiting') {
@@ -114,6 +137,7 @@ export class DominoRoom extends Room {
   onLeave(client: Client) {
     const seat = this.seatOf(client);
     if (seat < 0) return;
+    presence.online = Math.max(0, presence.online - 1);
     if (this.phase === 'waiting') {
       this.slots[seat] = { sessionId: null, name: '', connected: false, isBot: false };
     } else {
@@ -149,6 +173,9 @@ export class DominoRoom extends Room {
       id: s.sessionId ?? `bot${i}`, name: s.name, isBot: s.isBot, botLevel: s.isBot ? this.level : undefined,
     })));
     this.phase = 'playing';
+    this.ready.clear();
+    this.recorded = false;
+    this.humansAtStart = this.slots.filter((s) => !s.isBot).length;
     this.startAt = null;
     void this.lock();
     this.sync();
@@ -164,11 +191,17 @@ export class DominoRoom extends Room {
     if (!g || this.phase !== 'playing') return;
 
     if (g.status === 'roundOver') {
-      this.nextRoundAt = Date.now() + NEXT_ROUND_MS;
-      this.later(NEXT_ROUND_MS, () => { nextRound(g); this.sync(); this.schedule(); });
+      // efeito da batida (~2s) + pausa configurada; com 0, espera todos clicarem em "Próxima"
+      if (this.allReady()) { this.advanceRound(); return; }
+      const pause = this.config.pauseSeconds;
+      if (pause > 0) {
+        const ms = 2000 + pause * 1000;
+        this.nextRoundAt = Date.now() + ms;
+        this.later(ms, () => this.advanceRound());
+      }
       return;
     }
-    if (g.status === 'matchOver') { this.phase = 'finished'; this.sync(); return; }
+    if (g.status === 'matchOver') { this.phase = 'finished'; this.sync(); void this.recordResults(); return; }
 
     const seat = g.current;
     const slot = this.slots[seat];
@@ -179,6 +212,47 @@ export class DominoRoom extends Room {
       this.turnEndsAt = Date.now() + this.config.turnSeconds * 1000;
       this.later(this.config.turnSeconds * 1000, () => this.apply(botMove(g, 'medio')));
     }
+  }
+
+  /** Grava estatísticas, moedas e ranking de cada humano que terminou a partida. */
+  private async recordResults() {
+    const g = this.game;
+    if (!g || this.recorded) return;
+    this.recorded = true;
+    const results = g.log.flatMap((e) => (e.type === 'roundOver' ? [e.result] : []));
+    const max = Math.max(...g.scores);
+    const winners = g.scores.map((s, t) => (s === max ? t : -1)).filter((t) => t >= 0);
+    for (const [seat, slot] of this.slots.entries()) {
+      if (slot.isBot || !slot.playerId) continue;
+      const team = g.seats[seat].team;
+      const batidas: MatchResult['batidas'] = {};
+      for (const r of results) if (r.winnerSeat === seat) batidas[r.kind] = (batidas[r.kind] ?? 0) + 1;
+      try {
+        const reward = await recordMatch({
+          playerId: slot.playerId,
+          won: winners.length === 1 && winners[0] === team,
+          roundsWon: results.filter((r) => r.winnerTeam === team).length,
+          batidas,
+          soloVsBots: this.humansAtStart <= 1,
+        });
+        const client = this.clients.find((c) => c.sessionId === slot.sessionId);
+        if (reward && client) client.send('rewards', reward);
+      } catch (e) { console.error('Falha ao gravar partida', e); }
+    }
+  }
+
+  /** Todos os humanos conectados clicaram em "Próxima rodada"? */
+  private allReady() {
+    const humans = this.slots.map((s, i) => (!s.isBot && s.connected ? i : -1)).filter((i) => i >= 0);
+    return humans.length > 0 && humans.every((i) => this.ready.has(i));
+  }
+
+  private advanceRound() {
+    if (!this.game || this.game.status !== 'roundOver') return;
+    this.ready.clear();
+    nextRound(this.game);
+    this.sync();
+    this.schedule();
   }
 
   private apply(move: Move) {
@@ -219,11 +293,12 @@ export class DominoRoom extends Room {
         level: this.level,
         mySeat: seat,
         hostSeat: this.hostSeat,
-        slots: this.slots.map((s) => ({ name: s.name, isBot: s.isBot, connected: s.connected, empty: !s.sessionId && !s.isBot })),
+        slots: this.slots.map((s) => ({ name: s.name, isBot: s.isBot, connected: s.connected, empty: !s.sessionId && !s.isBot, avatar: s.avatar })),
         game: this.game ? viewFor(this.game, seat) : null,
         turnMs: this.turnEndsAt ? this.turnEndsAt - now : null,
         startInMs: this.startAt ? this.startAt - now : null,
         nextRoundInMs: this.nextRoundAt ? this.nextRoundAt - now : null,
+        readySeats: [...this.ready],
       });
     }
   }

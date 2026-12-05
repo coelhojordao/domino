@@ -20,6 +20,17 @@ export interface GameCtrl {
   send: (text: string) => void;
   offline: boolean[];
   onRematch?: () => void;
+  /** online: avisa o servidor que eu quero pular a pausa */
+  ready?: () => void;
+  readySeats: number[];
+  /** assentos de humanos conectados (quem precisa clicar em "Próxima") */
+  humanSeats: number[];
+  /** avatar (chave do catálogo) de cada assento */
+  avatars: (string | undefined)[];
+  /** moedas e pontos ganhos ao fim da partida (online) */
+  rewards?: { coins: number; points: number } | null;
+  /** partida local porque o servidor não respondeu */
+  offlineMode?: boolean;
 }
 
 const BOT_REPLIES = ['Hahaha', 'Boa!', 'Calma que eu viro 😎', 'Tô de olho 👀', 'Essa foi sorte', '🔥', '😂', 'Vamos!'];
@@ -46,13 +57,14 @@ export function useLocalCtrl(config: GameConfig, level: BotLevel, name: string):
 
   return {
     game, me: 0, online: false, deadline, doMove, continueRound, nextRoundAt: null,
-    msgs, send, offline: game.seats.map(() => false),
+    msgs, send, offline: game.seats.map(() => false), readySeats: [], humanSeats: [0], offlineMode: true,
+    avatars: [(() => { try { return JSON.parse(localStorage.getItem('equipped') ?? '{}').avatar; } catch { return undefined; } })()],
   };
 }
 
 // ------------------------------------------------------------------ online
 
-export interface SlotInfo { name: string; isBot: boolean; connected: boolean; empty: boolean }
+export interface SlotInfo { name: string; isBot: boolean; connected: boolean; empty: boolean; avatar?: string }
 export interface RoomSnapshot {
   kind: 'public' | 'private';
   code: string;
@@ -66,6 +78,7 @@ export interface RoomSnapshot {
   turnMs: number | null;
   startInMs: number | null;
   nextRoundInMs: number | null;
+  readySeats?: number[];
 }
 
 /** Escuta a sala do servidor e devolve o último estado + chat, tocando os sons das jogadas. */
@@ -74,6 +87,7 @@ export function useRoom(room: Room) {
   const [recvAt, setRecvAt] = useState(Date.now());
   const [msgs, setMsgs] = useState<ChatMsg[]>([]);
   const [dropped, setDropped] = useState(false);
+  const [rewards, setRewards] = useState<{ coins: number; points: number } | null>(null);
   const logLen = useRef(0);
   const id = useRef(0);
 
@@ -99,14 +113,15 @@ export function useRoom(room: Room) {
     room.onMessage('chat', (m: { seat: number; text: string; at: number }) => {
       setMsgs((x) => [...x.slice(-60), { id: ++id.current, seat: m.seat, text: m.text, at: Date.now() }]);
     });
+    room.onMessage('rewards', (r: { coins: number; points: number }) => setRewards(r));
     room.onLeave(() => setDropped(true));
     room.send('hello');
   }, [room]);
 
-  return { snap, recvAt, msgs, dropped };
+  return { snap, recvAt, msgs, dropped, rewards, clearRewards: () => setRewards(null) };
 }
 
-export function onlineCtrl(room: Room, snap: RoomSnapshot, recvAt: number, msgs: ChatMsg[]): GameCtrl {
+export function onlineCtrl(room: Room, snap: RoomSnapshot, recvAt: number, msgs: ChatMsg[], rewards?: { coins: number; points: number } | null): GameCtrl {
   return {
     game: snap.game!,
     me: snap.mySeat,
@@ -118,5 +133,10 @@ export function onlineCtrl(room: Room, snap: RoomSnapshot, recvAt: number, msgs:
     send: (text) => room.send('chat', text),
     offline: snap.slots.map((s) => !s.isBot && !s.connected),
     onRematch: () => room.send('rematch'),
+    ready: () => room.send('ready'),
+    readySeats: snap.readySeats ?? [],
+    avatars: snap.slots.map((s) => s.avatar),
+    rewards,
+    humanSeats: snap.slots.map((s, i) => (!s.isBot && s.connected ? i : -1)).filter((i) => i >= 0),
   };
 }

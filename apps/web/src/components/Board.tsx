@@ -82,6 +82,7 @@ function ghostFor(board: PlacedTile[], tile: T, side: Side): PlacedTile {
 }
 
 const GAP = 1.05;
+const DUST = [[-1.3, -0.6], [1.3, -0.5], [-1.1, 0.8], [1.2, 0.9], [0, -1.4], [0, 1.4]];
 const DUMMY: PlacedTile = { tile: [7, 8] as unknown as T, left: 7, right: 8 };
 const DUMMY2: PlacedTile = { tile: [8, 7] as unknown as T, left: 8, right: 7 };
 
@@ -152,6 +153,12 @@ export function Board({ board, origin, lastKey, lastFrom, picked, targets, onTar
         <div key={t.key} className={`board-tile ${t.key === lastKey ? 'fly' : ''}`}
           style={{ ...pos(t), ['--fx' as string]: `${from[0] * 420}px`, ['--fy' as string]: `${from[1] * 320}px` }}>
           <Tile a={t.a} b={t.b} size={u} vertical={t.vertical} className={t.key === lastKey ? 'just-played' : ''} />
+          {t.key === lastKey && (
+            <>
+              <span className="impact" />
+              {DUST.map((d, i) => <span key={i} className="dust" style={{ ['--x' as string]: `${d[0] * u}px`, ['--y' as string]: `${d[1] * u}px` }} />)}
+            </>
+          )}
         </div>
       ))}
     </div>

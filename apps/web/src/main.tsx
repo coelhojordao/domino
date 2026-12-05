@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Client, type Room } from '@colyseus/sdk';
 import { Lobby, type LobbyResult, type OnlineRequest } from './components/Lobby';
@@ -7,7 +7,7 @@ import { WaitingRoom } from './components/WaitingRoom';
 import { onlineCtrl, useLocalCtrl, useRoom } from './controller';
 import './styles.css';
 
-const SERVER_URL = (import.meta.env.VITE_SERVER_URL as string | undefined) || 'ws://localhost:2567';
+import { SERVER_URL, playerToken } from './player';
 
 function LocalGame({ m, onExit }: { m: LobbyResult; onExit: () => void }) {
   const ctrl = useLocalCtrl(m.config, m.level, m.name);
@@ -15,7 +15,9 @@ function LocalGame({ m, onExit }: { m: LobbyResult; onExit: () => void }) {
 }
 
 function OnlineGame({ room, onExit }: { room: Room; onExit: () => void }) {
-  const { snap, recvAt, msgs, dropped } = useRoom(room);
+  const { snap, recvAt, msgs, dropped, rewards, clearRewards } = useRoom(room);
+  const phase = snap?.phase;
+  useEffect(() => { if (phase === 'playing') clearRewards(); }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
   if (dropped) {
     return (
       <div className="center-msg">
@@ -27,18 +29,19 @@ function OnlineGame({ room, onExit }: { room: Room; onExit: () => void }) {
   }
   if (!snap) return <div className="center-msg"><div className="spinner" /><p>Entrando na sala…</p></div>;
   if (snap.phase === 'waiting' || !snap.game) return <WaitingRoom room={room} snap={snap} recvAt={recvAt} onExit={onExit} />;
-  return <Table ctrl={onlineCtrl(room, snap, recvAt, msgs)} onExit={onExit} roomCode={snap.kind === 'private' ? snap.code : undefined} />;
+  return <Table ctrl={onlineCtrl(room, snap, recvAt, msgs, rewards)} onExit={onExit} roomCode={snap.kind === 'private' ? snap.code : undefined} />;
 }
 
 type Screen =
   | { kind: 'lobby'; error?: string }
   | { kind: 'local'; m: LobbyResult; key: number }
-  | { kind: 'connecting' }
+  | { kind: 'connecting'; req: OnlineRequest }
   | { kind: 'online'; room: Room };
 
 function App() {
   const [screen, setScreen] = useState<Screen>({ kind: 'lobby' });
   const [slow, setSlow] = useState(false);
+  const cancelled = useRef(false);
 
   useEffect(() => {
     if (screen.kind !== 'connecting') { setSlow(false); return; }
@@ -47,17 +50,25 @@ function App() {
   }, [screen.kind]);
 
   const connect = async (req: OnlineRequest) => {
-    setScreen({ kind: 'connecting' });
+    cancelled.current = false;
+    setScreen({ kind: 'connecting', req });
     try {
       const client = new Client(SERVER_URL);
+      const token = playerToken();
       const room = req.type === 'public'
-        ? await client.joinOrCreate('publica', { mode: req.mode, name: req.name })
+        ? await client.joinOrCreate('publica', { mode: req.mode, name: req.name, token })
         : req.type === 'create'
-          ? await client.create('privada', { config: req.config, level: req.level, name: req.name })
-          : await client.joinById(req.code.toUpperCase().trim(), { name: req.name });
+          ? await client.create('privada', { config: req.config, level: req.level, name: req.name, token })
+          : req.type === 'solo'
+            ? await client.create('solo', { config: req.config, level: req.level, name: req.name, token })
+            : await client.joinById(req.code.toUpperCase().trim(), { name: req.name, token });
+      if (cancelled.current) { void room.leave(); return; }
       if (req.type === 'join') history.replaceState(null, '', location.pathname);
       setScreen({ kind: 'online', room });
     } catch (e) {
+      if (cancelled.current) return;
+      // contra bots: se o servidor não responde, joga no navegador mesmo (sem contar progresso)
+      if (req.type === 'solo') { setScreen({ kind: 'local', m: req, key: Date.now() }); return; }
       const msg = String((e as Error)?.message ?? e);
       setScreen({
         kind: 'lobby',
@@ -81,6 +92,12 @@ function App() {
         <div className="spinner" />
         <p>Conectando ao servidor…</p>
         {slow && <small>O servidor gratuito dorme quando ninguém está jogando. Pode levar até 1 minuto para acordar.</small>}
+        {slow && screen.req.type === 'solo' && (
+          <button className="btn-ghost" onClick={() => { cancelled.current = true; setScreen({ kind: 'local', m: screen.req as LobbyResult, key: Date.now() }); }}>
+            Jogar offline agora (não conta no ranking)
+          </button>
+        )}
+        <button className="btn-ghost" onClick={() => { cancelled.current = true; setScreen({ kind: 'lobby' }); }}>Cancelar</button>
       </div>
     );
   }

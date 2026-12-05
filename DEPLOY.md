@@ -57,8 +57,9 @@ O `.gitignore` já deixa de fora `node_modules`, `dist` e `.env`.
 | Start Command | `npm run start:server` |
 | Instance Type | **Free** |
 
-4. Clique em **Deploy**. No fim aparece uma URL como `https://domino-xxxx.onrender.com`.
-5. Para testar, abra essa URL no navegador. Se responder (mesmo com erro 404), o servidor está no ar.
+4. Em **Environment → Environment Variables**, adicione `DATABASE_URL` com o mesmo valor que está em `apps/server/.env`. É o banco Neon, que guarda jogadores, moedas, loja e ranking. Sem essa variável o jogo funciona, mas não salva progresso.
+5. Clique em **Deploy**. No fim aparece uma URL como `https://domino-xxxx.onrender.com`.
+6. Para testar, abra essa URL no navegador. Deve aparecer **"Servidor do Dominó online ✔"**.
 
 > O Render define a porta pela variável `PORT`, e o servidor já lê essa variável.
 
@@ -94,3 +95,9 @@ Tudo que você enviar com `git push` para a `main` é publicado sozinho nos dois
 - Trocar o Render para o plano Starter (não dorme) ou levar o servidor para o Railway Hobby.
 - Domínio próprio (ex.: `dominoonline.com.br`) apontando para a Cloudflare.
 - Com muitas salas ao mesmo tempo, o Colyseus pode rodar em vários servidores com Redis. Isso só será necessário com centenas de jogadores simultâneos.
+
+## Banco de dados (Neon)
+
+- O projeto `domino` fica no Neon, região São Paulo. As tabelas já foram criadas; o esquema está em `apps/server/schema.sql`.
+- A senha do banco fica só em `apps/server/.env`, que **não vai para o GitHub** (está no `.gitignore`). No Render, ela entra como variável de ambiente.
+- Se a senha vazar, gere outra no painel do Neon (Roles → Reset password) e atualize o `.env` e o Render.

@@ -78,3 +78,25 @@ describe('motor', () => {
     expect(wins).toBeGreaterThan(losses);
   });
 });
+
+describe('regra das 5 carroças', () => {
+  it('quem recebe 5+ carroças ganha a rodada na hora, sem mudar a distribuição', () => {
+    let found = 0;
+    for (let seed = 1; seed <= 4000 && found < 3; seed++) {
+      const g = createGame({ ...DEFAULT_CONFIG, rounds: 3 }, bots(4), seeded(seed));
+      const lucky = g.seats.findIndex((s) => s.hand.filter((t) => t[0] === t[1]).length >= 5);
+      if (lucky < 0) { expect(g.status).toBe('playing'); continue; }
+      found++;
+      expect(g.status).toBe('roundOver');
+      expect(g.lastResult?.kind).toBe('cinco-carrocas');
+      expect(g.lastResult?.winnerSeat).toBe(lucky);
+      expect(g.scores[g.seats[lucky].team]).toBe(4);
+      expect(g.board).toHaveLength(0);
+      // a mão continua do jeito que foi dada (7 peças cada)
+      g.seats.forEach((s) => expect(s.hand).toHaveLength(7));
+      nextRound(g, seeded(seed + 1));
+      expect(g.current).toBe(lucky);
+    }
+    expect(found).toBeGreaterThan(0);
+  });
+});
