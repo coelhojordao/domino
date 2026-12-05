@@ -45,7 +45,7 @@ export function Lobby({ onPlay, onOnline, error }: {
   useEffect(() => {
     const load = () => api.online().then((o) => setOnline(o.online)).catch(() => setOnline(0));
     load();
-    const i = setInterval(load, 20_000);
+    const i = setInterval(load, 60_000);
     return () => clearInterval(i);
   }, []);
   const p = player.profile;

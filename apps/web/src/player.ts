@@ -59,9 +59,28 @@ export function applyCosmetics(eq: Equipped) {
 // aplica o último visual salvo já na abertura (antes do servidor responder)
 try { applyCosmetics({ ...DEFAULT_EQUIPPED, ...JSON.parse(localStorage.getItem('equipped') ?? '{}') }); } catch { applyCosmetics(DEFAULT_EQUIPPED); }
 
-/** Perfil do jogador: carrega do servidor e sincroniza o apelido. Funciona sem servidor (fica null). */
+// ---- cópia do perfil no navegador (evita ir ao servidor a cada recarregamento) ----
+const CACHE_KEY = 'profileCache';
+const CACHE_MS = 10 * 60 * 1000; // 10 minutos
+interface Cached { at: number; token: string; nick: string; profile: Profile }
+
+function readCache(): Cached | null {
+  try {
+    const c = JSON.parse(localStorage.getItem(CACHE_KEY) ?? 'null') as Cached | null;
+    return c && c.token === playerToken() ? c : null;
+  } catch { return null; }
+}
+function writeCache(p: Profile, nick: string) {
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), token: playerToken(), nick, profile: p })); } catch { /* */ }
+}
+/** Chamar quando algo muda no servidor (fim de partida, compra em outra aba…). */
+export function invalidateProfile() {
+  try { localStorage.removeItem(CACHE_KEY); } catch { /* */ }
+}
+
+/** Perfil do jogador: mostra na hora a cópia salva e só consulta o servidor quando precisa. */
 export function usePlayer(nick: string) {
-  const [profile, setProfile] = useState<Profile | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(() => readCache()?.profile ?? null);
   const [offline, setOffline] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
 
@@ -69,6 +88,7 @@ export function usePlayer(nick: string) {
     try {
       const p = await api.me(n.trim());
       setProfile(p); setOffline(false); applyCosmetics(p.equipped);
+      writeCache(p, n.trim());
       return p;
     } catch { setOffline(true); return null; }
   }, [nick]);
@@ -76,6 +96,9 @@ export function usePlayer(nick: string) {
   // atualiza o apelido no servidor um pouco depois de parar de digitar
   useEffect(() => {
     clearTimeout(timer.current);
+    // cópia recente e mesmo apelido: não precisa ir ao servidor
+    const c = readCache();
+    if (c && Date.now() - c.at < CACHE_MS && c.nick === nick.trim()) return;
     timer.current = setTimeout(() => { void refresh(nick); }, profile ? 900 : 0);
     return () => clearTimeout(timer.current);
   }, [nick]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -83,12 +106,14 @@ export function usePlayer(nick: string) {
   const run = async (fn: () => Promise<Profile>) => {
     const p = await fn();
     setProfile(p); applyCosmetics(p.equipped);
+    writeCache(p, nick.trim());
     return p;
   };
 
   /** Sai da conta Google: este navegador ganha uma conta automática nova (o progresso fica na conta Google). */
   const logout = async () => {
     try { localStorage.removeItem('playerToken'); } catch { /* */ }
+    invalidateProfile();
     playerToken();
     return refresh(nick);
   };

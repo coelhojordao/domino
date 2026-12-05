@@ -4,6 +4,7 @@ import type { BotLevel, GameConfig, GameState, Move } from '@domino/engine';
 import { useLocalGame } from './useLocalGame';
 import { QUICK_PHRASES, type ChatMsg } from './components/SidePanel';
 import { sfx } from './sound';
+import { invalidateProfile } from './player';
 
 /** O que a tela de jogo precisa, venha a partida do navegador (bots) ou do servidor. */
 export interface GameCtrl {
@@ -113,7 +114,7 @@ export function useRoom(room: Room) {
     room.onMessage('chat', (m: { seat: number; text: string; at: number }) => {
       setMsgs((x) => [...x.slice(-60), { id: ++id.current, seat: m.seat, text: m.text, at: Date.now() }]);
     });
-    room.onMessage('rewards', (r: { coins: number; points: number }) => setRewards(r));
+    room.onMessage('rewards', (r: { coins: number; points: number }) => { invalidateProfile(); setRewards(r); });
     room.onLeave(() => setDropped(true));
     room.send('hello');
   }, [room]);
