@@ -56,11 +56,16 @@ export function Lobby({ onPlay, onOnline, error }: {
   };
   const changeNick = (v: string) => { setName(v); if (v.trim().length >= 2) setNickWarn(false); try { localStorage.setItem('nick', v.trim()); } catch { /* sem storage */ } };
   const [gErr, setGErr] = useState('');
+  // campo vazio neste navegador, mas a conta já tem apelido: preenche sozinho
+  useEffect(() => {
+    if (p && !name.trim() && p.nick && p.nick !== 'Jogador') changeNick(p.nick);
+  }, [p?.id, p?.nick]); // eslint-disable-line react-hooks/exhaustive-deps
   const onGoogle = async (credential: string) => {
     setGErr('');
     try {
       const prof = await player.google(credential);
-      if (!nickOk && prof.nick) changeNick(prof.nick); // aparelho novo: recupera o apelido da conta
+      // a conta Google traz o apelido dela (ex.: entrou num aparelho novo)
+      if (prof.nick && prof.nick !== 'Jogador' && prof.nick !== name.trim()) changeNick(prof.nick);
     } catch { setGErr('Não foi possível entrar com o Google. Tente de novo.'); }
   };
 

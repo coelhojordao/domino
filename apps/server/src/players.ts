@@ -93,13 +93,14 @@ async function idOf(token: unknown) {
 export async function login(token: unknown, nick: unknown): Promise<Profile> {
   if (!sql) throw new Error('db-off');
   if (!validToken(token)) throw new Error('token');
-  const n = cleanNick(nick) || 'Jogador';
+  // apelido vazio (aparelho novo, outra aba) nunca apaga o apelido que a conta já tem
+  const n = cleanNick(nick);
   const existing = await byToken(token);
   if (existing) {
-    const [r] = await sql`update players set nick = ${n}, last_seen = now() where id = ${existing.id} returning *`;
+    const [r] = await sql`update players set nick = ${n || existing.nick}, last_seen = now() where id = ${existing.id} returning *`;
     return toProfile(r);
   }
-  const [r] = await sql`insert into players (token_hash, nick) values (${hashToken(token)}, ${n}) returning *`;
+  const [r] = await sql`insert into players (token_hash, nick) values (${hashToken(token)}, ${n || 'Jogador'}) returning *`;
   return toProfile(r);
 }
 
@@ -255,11 +256,15 @@ export async function linkGoogle(token: string, sub: string, nick: unknown): Pro
       await linkDevice(token, fresh.id);
       return toProfile(fresh);
     }
-    const [r] = await sql`update players set google_sub = ${sub}, last_seen = now() where id = ${current.id} returning *`;
+    const local = cleanNick(nick);
+    const [r] = await sql`update players set google_sub = ${sub}, nick = ${local || current.nick}, last_seen = now() where id = ${current.id} returning *`;
     return toProfile(r);
   }
   if (owner.id !== current.id) await linkDevice(token, owner.id);
-  const [r] = await sql`update players set last_seen = now() where id = ${owner.id} returning *`;
+  // a conta Google mantém o apelido dela; só assume o deste aparelho se ainda estiver como "Jogador"
+  const local = cleanNick(nick);
+  const nickFinal = owner.nick === 'Jogador' && local ? local : owner.nick;
+  const [r] = await sql`update players set nick = ${nickFinal}, last_seen = now() where id = ${owner.id} returning *`;
   return toProfile(r);
 }
 

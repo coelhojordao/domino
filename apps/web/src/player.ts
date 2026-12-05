@@ -67,7 +67,7 @@ export function usePlayer(nick: string) {
 
   const refresh = useCallback(async (n = nick) => {
     try {
-      const p = await api.me(n.trim() || 'Jogador');
+      const p = await api.me(n.trim());
       setProfile(p); setOffline(false); applyCosmetics(p.equipped);
       return p;
     } catch { setOffline(true); return null; }
@@ -95,7 +95,7 @@ export function usePlayer(nick: string) {
 
   return {
     profile, offline, refresh, logout,
-    google: (credential: string) => run(() => api.google(credential, nick.trim() || 'Jogador')),
+    google: (credential: string) => run(() => api.google(credential, nick.trim())),
     buy: (id: string) => run(() => api.buy(id)),
     equip: (id: string) => run(() => api.equip(id)),
     adReward: () => run(() => api.adReward()),
