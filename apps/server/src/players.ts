@@ -42,10 +42,12 @@ export interface Profile {
 type Row = Record<string, any>;
 
 async function toProfile(r: Row): Promise<Profile> {
+  // pontos da semana + posição (a posição vem pronta da view ranking_semanal)
   const [w] = await sql!`
-    select points, games, wins,
-      (select count(*) + 1 from weekly_scores o where o.week_start = ws.week_start and o.points > ws.points)::int as position
-    from weekly_scores ws where player_id = ${r.id} and week_start = ${WEEK!}`;
+    select ws.points, ws.games, ws.wins, rs.posicao as position
+    from weekly_scores ws
+    left join ranking_semanal rs on rs.player_id = ws.player_id and rs.semana = ws.week_start
+    where ws.player_id = ${r.id} and ws.week_start = ${WEEK!}`;
   const today = new Date().toISOString().slice(0, 10);
   const adsToday = r.ad_rewards_day && new Date(r.ad_rewards_day).toISOString().slice(0, 10) === today ? r.ad_rewards_count : 0;
   return {
@@ -203,17 +205,17 @@ export async function recordMatch(m: MatchResult) {
 export async function ranking(token: unknown) {
   if (!sql) throw new Error('db-off');
   const top = await sql`
-    select p.id, p.nick, p.equipped->>'avatar' as avatar, ws.points, ws.games, ws.wins
-    from weekly_scores ws join players p on p.id = ws.player_id
-    where ws.week_start = ${WEEK!} and ws.points > 0
-    order by ws.points desc, ws.wins desc, ws.games asc
+    select player_id as id, posicao, nick, avatar, pontos as points, partidas as games, vitorias as wins
+    from ranking_semanal
+    where semana = ${WEEK!}
+    order by pontos desc, vitorias desc, partidas asc
     limit 20`;
   const [{ week_start, ends_at }] = await sql`select to_char(${WEEK!}, 'YYYY-MM-DD') as week_start, to_char(${WEEK!} + 7, 'YYYY-MM-DD') as ends_at`;
   const me = validToken(token) ? await profileOf(token) : null;
   return {
     weekStart: week_start,
     endsAt: ends_at,
-    top: top.map((r, i) => ({ position: i + 1, nick: r.nick, avatar: r.avatar, points: r.points, games: r.games, wins: r.wins, isMe: me?.id === r.id })),
+    top: top.map((r) => ({ position: r.posicao, nick: r.nick, avatar: r.avatar, points: r.points, games: r.games, wins: r.wins, isMe: me?.id === r.id })),
     me: me ? { position: me.week.points > 0 ? me.week.position : null, points: me.week.points } : null,
   };
 }

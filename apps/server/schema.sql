@@ -14,3 +14,31 @@ create table if not exists player_tokens (
   player_id uuid not null references players(id) on delete cascade,
   created_at timestamptz not null default now()
 );
+
+-- Desempenho e consultas prontas (rodar depois das tabelas)
+create index if not exists weekly_scores_ranking_idx on weekly_scores (week_start, points desc, wins desc, games asc) include (player_id);
+create index if not exists player_tokens_player_idx on player_tokens (player_id);
+create index if not exists players_last_seen_idx on players (last_seen);
+
+-- Ranking com posição já calculada (empate em pontos = mesma posição)
+create or replace view ranking_semanal as
+select
+  ws.week_start as semana,
+  rank() over (partition by ws.week_start order by ws.points desc)::int as posicao,
+  ws.player_id, p.nick, p.equipped->>'avatar' as avatar, (p.google_sub is not null) as conta_google,
+  ws.points as pontos, ws.wins as vitorias, ws.games as partidas
+from weekly_scores ws join players p on p.id = ws.player_id
+where ws.points > 0;
+
+-- Painel rápido: select * from estatisticas_gerais;
+create or replace view estatisticas_gerais as
+select
+  count(*)::int as jogadores_total,
+  count(*) filter (where last_seen > now() - interval '1 day')::int as ativos_24h,
+  count(*) filter (where last_seen > now() - interval '7 days')::int as ativos_7d,
+  count(*) filter (where google_sub is not null)::int as com_google,
+  coalesce(sum(games), 0)::int as partidas_total,
+  coalesce(sum(coins), 0)::int as moedas_em_circulacao,
+  (select coalesce(sum(games), 0)::int from weekly_scores
+     where week_start = (date_trunc('week', now() at time zone 'America/Sao_Paulo'))::date) as partidas_semana
+from players;
