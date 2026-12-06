@@ -225,7 +225,7 @@ export class DominoRoom extends Room {
     });
     this.game = createGame(this.config, this.slots.map((s, i) => ({
       id: s.sessionId ?? `bot${i}`, name: s.name, isBot: s.isBot, botLevel: s.isBot ? this.level : undefined,
-    })));
+    })), Math.random, this.game?.series); // revanche mantém o placar geral da mesa
     this.phase = 'playing';
     this.ready.clear();
     this.recorded = false;

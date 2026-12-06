@@ -8,7 +8,7 @@ export interface GameConfig {
   mode: Mode;
   /** Comprar do monte quando não tiver jogada (só existe monte com menos de 4 jogadores). */
   draw: boolean;
-  /** batidas: simples 1, carroça 2, lá-e-lô 3, cruzada 4. pontos: soma das peças dos adversários. */
+  /** batidas: simples 1, carroça 2, lá-e-lô 2, cruzada 4. pontos: soma das peças dos adversários. */
   scoring: Scoring;
   /** Quantidade de rodadas da partida. */
   rounds: number;
@@ -77,8 +77,12 @@ export interface GameState {
   current: number;
   passesInRow: number;
   round: number;
-  /** pontos por time */
+  /** pontos (ou rodadas) por time nesta partida — o "subplacar" */
   scores: number[];
+  /** placar geral da mesa: 1 ponto para quem vence cada partida de N rodadas */
+  series: number[];
+  /** só na visão do cliente: jogadas válidas do jogador da vez */
+  allowed?: Move[];
   status: 'playing' | 'roundOver' | 'matchOver';
   /** na 1ª rodada, a peça que o primeiro jogador é obrigado a jogar */
   mustPlay: Tile | null;

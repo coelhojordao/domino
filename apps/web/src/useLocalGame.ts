@@ -56,5 +56,13 @@ export function useLocalGame(config: GameConfig, level: BotLevel, playerName: st
     setGame((g) => { const n = clone(g); nextRound(n); return n; });
   }, []);
 
-  return { game, doMove, continueRound, deadline };
+  /** revanche: mesmos jogadores, subplacar zerado e o placar geral da mesa mantido */
+  const rematch = useCallback(() => {
+    const g = gameRef.current;
+    const next = createGame(g.config, g.seats.map(({ id, name, isBot, botLevel }) => ({ id, name, isBot, botLevel })), Math.random, g.series);
+    gameRef.current = next;
+    setGame(next);
+  }, []);
+
+  return { game, doMove, continueRound, deadline, rematch };
 }

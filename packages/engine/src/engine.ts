@@ -39,7 +39,8 @@ export function teamCount(config: GameConfig) {
 
 export interface SeatInput { id: string; name: string; isBot: boolean; botLevel?: PlayerSeat['botLevel'] }
 
-export function createGame(config: GameConfig, players: SeatInput[], rng: Rng = Math.random): GameState {
+/** `series`: placar de partidas que vem da partida anterior na mesma mesa (revanche). */
+export function createGame(config: GameConfig, players: SeatInput[], rng: Rng = Math.random, series?: number[]): GameState {
   const n = seatCount(config);
   if (players.length !== n) throw new Error(`Modo ${config.mode} precisa de ${n} jogadores`);
   const state: GameState = {
@@ -52,6 +53,7 @@ export function createGame(config: GameConfig, players: SeatInput[], rng: Rng = 
     passesInRow: 0,
     round: 0,
     scores: Array(teamCount(config)).fill(0),
+    series: series && series.length === teamCount(config) ? [...series] : Array(teamCount(config)).fill(0),
     status: 'playing',
     mustPlay: null,
     lastResult: null,
@@ -123,9 +125,33 @@ export function legalMoves(state: GameState, seat = state.current): Move[] {
       moves.push({ type: 'play', tile: t, side: 'right' });
     }
   }
-  if (moves.length) return moves;
+  if (moves.length) {
+    // Trancar o jogo só é permitido quando não houver outra opção.
+    const open = moves.filter((m) => m.type !== 'play' || !locksGame(state, seat, m.tile, m.side));
+    return open.length ? open : moves;
+  }
   if (state.config.draw && state.boneyard.length) return [{ type: 'draw' }];
   return [{ type: 'pass' }];
+}
+
+/**
+ * A jogada tranca o jogo? (não é a última peça e, depois dela, ninguém mais tem peça
+ * que encaixe — nem no monte, quando dá para comprar)
+ */
+export function locksGame(state: GameState, seat: number, tile: Tile, side: Side): boolean {
+  const hand = state.seats[seat].hand;
+  if (hand.length <= 1) return false; // é batida
+  const e = ends(state);
+  if (!e) return false;
+  const v = side === 'left' ? e[0] : e[1];
+  const other = tile[0] === v ? tile[1] : tile[0];
+  const after: [number, number] = side === 'left' ? [other, e[1]] : [e[0], other];
+  const fitsAfter = (t: Tile) => t[0] === after[0] || t[1] === after[0] || t[0] === after[1] || t[1] === after[1];
+  const rest = state.seats.flatMap((s, i) => (i === seat ? s.hand.filter((t) => !sameTile(t, tile)) : s.hand));
+  if (rest.some((t) => t[0] < 0)) return false; // mãos escondidas (visão do cliente): não dá para saber
+  if (rest.some(fitsAfter)) return false;
+  if (state.config.draw && state.boneyard.some(fitsAfter)) return false;
+  return true;
 }
 
 function isLegal(state: GameState, move: Move) {
@@ -197,7 +223,7 @@ export function batidaKind(state: GameState, tile: Tile, e = ends(state)): Batid
 }
 
 export const BATIDA_POINTS: Record<BatidaKind, number> = {
-  simples: 1, carroca: 2, 'la-e-lo': 3, cruzada: 4,
+  simples: 1, carroca: 2, 'la-e-lo': 2, cruzada: 4,
   /** quem recebe 5 carroças ou mais na mão ganha a rodada na hora */
   'cinco-carrocas': 4,
 };
@@ -244,6 +270,8 @@ function finishRound(state: GameState, batida: { seat: number; kind: BatidaKind 
     state.status = 'matchOver';
     const max = Math.max(...state.scores);
     const leaders = state.scores.map((s, t) => (s === max ? t : -1)).filter((t) => t >= 0);
+    // placar geral: quem fez mais rodadas/pontos nesta partida ganha 1 ponto
+    if (leaders.length === 1) state.series[leaders[0]] += 1;
     state.log.push({ type: 'matchOver', winnerTeam: leaders.length === 1 ? leaders[0] : null });
   } else {
     state.status = 'roundOver';
@@ -264,6 +292,8 @@ export function viewFor(state: GameState, seat: number | null): GameState {
   const reveal = state.status !== 'playing';
   return {
     ...state,
+    // jogadas válidas calculadas com todas as mãos (o cliente não vê as dos outros)
+    allowed: seat !== null && seat === state.current && state.status === 'playing' ? legalMoves(state, seat) : undefined,
     boneyard: hidden(state.boneyard.length),
     seats: state.seats.map((s, i) => ({ ...s, hand: i === seat || reveal ? s.hand : hidden(s.hand.length) })),
   };

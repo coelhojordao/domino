@@ -577,3 +577,8 @@ body.no-confetti .fx-confetti { display: none; }
 /* marca dominobrasil.online */
 .hero h1 em { font-style: normal; color: var(--gold); }
 .hero h1 span { color: #ffe9a3; }
+
+/* subplacar: pontos/rodadas da partida atual, ao lado do placar geral */
+.score-sub { font-size: 14px; font-weight: 700; min-width: 26px; height: 24px; display: grid; place-items: center; border-radius: 8px; background: rgba(0,0,0,.25); color: rgba(255,255,255,.85); animation: bump .5s; }
+.narrow .score-sub { font-size: 12px; height: 20px; min-width: 22px; }
+.team-pill small { opacity: .7; font-weight: 600; margin-left: 4px; }

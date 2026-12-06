@@ -98,7 +98,7 @@ export function Table({ ctrl, onExit, roomCode }: { ctrl: GameCtrl; onExit: () =
   const [panelOpen, setPanelOpen] = useState(false);
   const [now, setNow] = useState(Date.now());
   const myTurn = game.status === 'playing' && game.current === me;
-  const moves = useMemo(() => (myTurn ? legalMoves(game, me) : []), [game, myTurn]);
+  const moves = useMemo(() => (myTurn ? game.allowed ?? legalMoves(game, me) : []), [game, myTurn]);
   const n = game.seats.length;
   const pos = positions(n).map((_, i, arr) => arr[(i - me + n) % n]);
   const lastEvent = game.log[game.log.length - 1];
@@ -244,11 +244,12 @@ export function Table({ ctrl, onExit, roomCode }: { ctrl: GameCtrl; onExit: () =
           {game.scores.map((s, t) => (
             <div key={t} className={`score-team t${t} ${t === myTeam ? 'mine' : ''}`}>
               <span className="score-name">{teamName(game, t, me)}</span>
-              <span className="score-num" key={s}>{s}</span>
+              <span className="score-num" key={`p${game.series?.[t] ?? 0}`} title="Placar geral (partidas vencidas)">{game.series?.[t] ?? 0}</span>
+              <span className="score-sub" key={s} title="Subplacar desta partida">{s}</span>
             </div>
           ))}
           <div className="round-info">
-            <span>Rodada {game.round} de {game.config.rounds}</span>
+            <span>Rodada {game.round} de {game.config.rounds} · subplacar</span>
             <div className="round-dots">
               {Array.from({ length: Math.min(game.config.rounds, 20) }, (_, i) => (
                 <i key={i} className={i < game.round - 1 ? 'done' : i === game.round - 1 ? 'now' : ''} />
@@ -359,7 +360,7 @@ export function Table({ ctrl, onExit, roomCode }: { ctrl: GameCtrl; onExit: () =
               ))}
             </div>
             <div className="final-scores">
-              {game.scores.map((s, t) => <span key={t} className={`team-pill t${t}`}>{teamName(game, t, me)} <b>{s}</b></span>)}
+              {game.scores.map((s, t) => <span key={t} className={`team-pill t${t}`}>{teamName(game, t, me)} <b>{s}</b> <small>placar {game.series?.[t] ?? 0}</small></span>)}
             </div>
             {finished && ctrl.rewards && (
               <div className="rewards"><span><span className="coin" />+{ctrl.rewards.coins} moedas</span><span>🏆 +{ctrl.rewards.points} pts no ranking</span></div>

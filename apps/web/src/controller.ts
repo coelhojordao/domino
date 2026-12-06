@@ -39,7 +39,7 @@ export interface GameCtrl {
 const BOT_REPLIES = ['Hahaha', 'Boa!', 'Calma que eu viro 😎', 'Tô de olho 👀', 'Essa foi sorte', '🔥', '😂', 'Vamos!'];
 
 export function useLocalCtrl(config: GameConfig, level: BotLevel, name: string): GameCtrl {
-  const { game, doMove, continueRound, deadline } = useLocalGame(config, level, name);
+  const { game, doMove, continueRound, deadline, rematch } = useLocalGame(config, level, name);
   const [msgs, setMsgs] = useState<ChatMsg[]>([]);
   const id = useRef(0);
   const say = useCallback((seat: number, text: string) => {
@@ -59,7 +59,7 @@ export function useLocalCtrl(config: GameConfig, level: BotLevel, name: string):
   }, [game.lastResult]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return {
-    game, me: 0, online: false, deadline, doMove, continueRound, nextRoundAt: null,
+    game, me: 0, online: false, deadline, doMove, continueRound, nextRoundAt: null, onRematch: rematch,
     msgs, send, offline: game.seats.map(() => false), readySeats: [], humanSeats: [0], offlineMode: true,
     avatars: [(() => { try { return JSON.parse(localStorage.getItem('equipped') ?? '{}').avatar; } catch { return undefined; } })()],
   };

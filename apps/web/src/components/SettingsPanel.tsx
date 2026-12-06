@@ -44,7 +44,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
             <Toggle k="voice" label="Narração por voz" hint="Usa a voz do próprio navegador, em português." />
             <Toggle k="voicePass" label="Avisar quem passou" hint={'"Fulano passou"'} disabled={!s.voice} />
             <Toggle k="voiceTurn" label="Avisar a sua vez" hint={'"Sua vez"'} disabled={!s.voice} />
-            <Toggle k="voiceResult" label="Anunciar o resultado" hint={'"Fulano bateu de lá e lô! Mais 3 pontos…"'} disabled={!s.voice} />
+            <Toggle k="voiceResult" label="Anunciar o resultado" hint={'"Fulano bateu de lá e lô! Mais 2 pontos…"'} disabled={!s.voice} />
             <button className="btn-ghost small test-btn" disabled={!s.voice} onClick={() => voiceFx.test()}>Testar voz</button>
           </section>
 

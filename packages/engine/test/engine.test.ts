@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyMove, batidaKind, botMove, createGame, DEFAULT_CONFIG, fullSet, legalMoves, nextRound,
+  applyMove, batidaKind, BATIDA_POINTS, botMove, createGame, DEFAULT_CONFIG, fullSet, legalMoves, locksGame, nextRound, viewFor,
   type GameConfig, type GameState, type Tile,
 } from '../src';
 
@@ -128,5 +128,51 @@ describe('missões do dia', () => {
       expect(a[0].key.startsWith('jogar')).toBe(true);
     }
     expect(MISSIONS.length).toBeGreaterThan(5);
+  });
+});
+
+describe('ajustes de regra (dez/2026)', () => {
+  it('lá-e-lô vale 2 pontos', () => expect(BATIDA_POINTS['la-e-lo']).toBe(2));
+
+  /** monta uma mesa 1x1 controlada: pontas 2 e 3 */
+  function mesa(myHand: Tile[], otherHand: Tile[]): GameState {
+    const g = createGame({ ...DEFAULT_CONFIG, mode: '1x1', draw: false }, bots(2), seeded(3));
+    g.board = [{ tile: [2, 3], left: 2, right: 3 }];
+    g.origin = 0; g.mustPlay = null; g.current = 0; g.boneyard = []; g.status = 'playing';
+    g.seats[0].hand = myHand; g.seats[1].hand = otherHand;
+    return g;
+  }
+
+  it('não deixa trancar quando há outra jogada', () => {
+    // jogar 3-2 na direita deixa pontas 2-2; ninguém tem 2 → tranca. A 3-5 não tranca.
+    const g = mesa([[2, 3], [3, 5], [6, 6]], [[5, 6], [4, 4]]);
+    expect(locksGame(g, 0, [2, 3], 'right')).toBe(true);
+    const moves = legalMoves(g);
+    expect(moves.some((m) => m.type === 'play' && m.tile[0] === 2 && m.tile[1] === 3 && m.side === 'right')).toBe(false);
+    expect(moves.some((m) => m.type === 'play' && m.tile[1] === 5)).toBe(true);
+  });
+
+  it('deixa trancar quando é a única opção', () => {
+    const g = mesa([[2, 3], [6, 6]], [[5, 6], [4, 4]]);
+    const moves = legalMoves(g);
+    expect(moves.length).toBeGreaterThan(0);
+    expect(moves.every((m) => m.type === 'play' && locksGame(g, 0, m.tile, m.side))).toBe(true);
+  });
+
+  it('a visão do cliente traz as jogadas válidas calculadas com todas as mãos', () => {
+    const g = mesa([[2, 3], [3, 5], [6, 6]], [[5, 6], [4, 4]]);
+    const v = viewFor(g, 0);
+    expect(v.allowed).toEqual(legalMoves(g));
+    expect(viewFor(g, 1).allowed).toBeUndefined();
+  });
+
+  it('placar geral: 1 ponto para quem vence a partida e segue na revanche', () => {
+    const g = playMatch({ ...DEFAULT_CONFIG, rounds: 3 }, 7);
+    const max = Math.max(...g.scores);
+    const leaders = g.scores.filter((s) => s === max).length;
+    expect(g.series.reduce((a, b) => a + b, 0)).toBe(leaders === 1 ? 1 : 0);
+    const again = createGame(g.config, bots(4), seeded(8), g.series);
+    expect(again.series).toEqual(g.series);
+    expect(again.scores).toEqual([0, 0]);
   });
 });
