@@ -191,3 +191,15 @@ describe('ajustes de regra (dez/2026)', () => {
     expect(again.scores).toEqual([0, 0]);
   });
 });
+
+describe('moedas por partida', () => {
+  it('partida curta paga menos e vitória paga mais que derrota', async () => {
+    const { matchCoins } = await import('../src');
+    const curta = matchCoins({ roundsWon: 3, won: true, target: 4, scoring: 'batidas' });
+    const longa = matchCoins({ roundsWon: 8, won: true, target: 10, scoring: 'batidas' });
+    const derrota = matchCoins({ roundsWon: 1, won: false, target: 4, scoring: 'batidas' });
+    expect(curta).toBeLessThan(longa);
+    expect(derrota).toBeLessThan(curta);
+    expect(derrota).toBeGreaterThanOrEqual(1);
+  });
+});

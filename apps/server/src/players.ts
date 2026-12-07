@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import postgres from 'postgres';
 import { OAuth2Client } from 'google-auth-library';
 import {
-  catalogItem, levelFromXp, rankingPoints, REWARDS, DAILY_REWARDS, missionsForDay, MISSIONS,
+  catalogItem, levelFromXp, rankingPoints, matchCoins, REWARDS, DAILY_REWARDS, missionsForDay, MISSIONS,
   type ItemSlot, type MatchFacts,
 } from '@domino/engine';
 import { censor, cleanNickname } from './moderation';
@@ -200,12 +200,14 @@ export interface MatchResult {
   roundsWon: number; // rodadas ganhas pelo time
   batidas: Partial<Record<'simples' | 'carroca' | 'la-e-lo' | 'cruzada' | 'cinco-carrocas' | 'trancado', number>>;
   soloVsBots: boolean;
+  target: number;
+  scoring: 'batidas' | 'pontos';
 }
 
 /** Grava o fim de uma partida e devolve as moedas/pontos ganhos. */
 export async function recordMatch(m: MatchResult) {
   if (!sql) return null;
-  const coins = REWARDS.coinsPerMatch + m.roundsWon * REWARDS.coinsPerRoundWon + (m.won ? REWARDS.coinsPerWin : 0);
+  const coins = matchCoins(m);
   const points = rankingPoints(m.roundsWon, m.won, m.soloVsBots);
   const b = m.batidas;
   await sql.begin(async (tx) => {

@@ -212,7 +212,7 @@ function ShopTab({ p, buy, equip, adReward }: {
           );
         })}
       </div>
-      <p className="hint">Itens são só visuais. Ganhe moedas jogando: +{REWARDS.coinsPerMatch} por partida, +{REWARDS.coinsPerRoundWon} por rodada ganha, +{REWARDS.coinsPerWin} por vitória.</p>
+      <p className="hint">Itens são só visuais. Ganhe moedas jogando: quanto mais pontos a partida exige para vencer, mais moedas ela paga (vitória vale bem mais que derrota).</p>
     </div>
   );
 }

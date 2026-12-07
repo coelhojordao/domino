@@ -1,6 +1,6 @@
 import { Room, type Client } from 'colyseus';
 import {
-  applyMove, botMove, createGame, DEFAULT_CONFIG, defaultTarget, nextRound, seatCount, viewFor,
+  applyMove, botMove, createGame, DEFAULT_CONFIG, defaultTarget, matchTarget, nextRound, seatCount, viewFor,
   type BotLevel, type GameConfig, type GameState, type Move,
 } from '@domino/engine';
 import { identify, recordMatch, reportPlayer, chatBannedUntil, censor, type MatchResult } from './players';
@@ -306,6 +306,8 @@ export class DominoRoom extends Room {
           roundsWon: results.filter((r) => r.winnerTeam === team).length,
           batidas,
           soloVsBots: this.humansAtStart <= 1,
+          target: matchTarget(this.config),
+          scoring: this.config.scoring,
           mode: this.config.mode,
           kind: this.kind,
         });

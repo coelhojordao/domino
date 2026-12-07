@@ -47,9 +47,9 @@ export const avatarEmoji = (key?: string) => (key ? CATALOG.find((i) => i.id ===
 
 /** Recompensas por partida online (o servidor é quem aplica). */
 export const REWARDS = {
-  coinsPerMatch: 3,
-  coinsPerRoundWon: 2,
-  coinsPerWin: 10,
+  coinsPerMatch: 2,
+  coinsPerRoundWon: 1,
+  coinsPerWin: 6,
   adCoins: 20,
   adPerDay: 5,
 };
@@ -66,6 +66,17 @@ export const levelFromXp = (xp: number) => Math.floor(Math.sqrt(xp / 8)) + 1;
 // ------------------------------------------------------------------ bônus diário
 
 /** Moedas por dia seguido de acesso (o 8º dia volta ao 1º valor). */
+/**
+ * Moedas de uma partida: proporcionais aos pontos para vencer (partida curta paga menos).
+ * Referência: 10 pontos por batida (ou 250 na soma das peças) paga o valor cheio.
+ */
+export function matchCoins(m: { roundsWon: number; won: boolean; target: number; scoring: 'batidas' | 'pontos' }) {
+  const full = m.scoring === 'batidas' ? 10 : 250;
+  const scale = Math.min(1.5, Math.max(0.1, m.target / full));
+  const base = REWARDS.coinsPerMatch + m.roundsWon * REWARDS.coinsPerRoundWon + (m.won ? REWARDS.coinsPerWin : 0);
+  return Math.max(1, Math.round(base * scale));
+}
+
 export const DAILY_REWARDS = [10, 15, 20, 25, 30, 40, 60];
 
 // ------------------------------------------------------------------ missões do dia
