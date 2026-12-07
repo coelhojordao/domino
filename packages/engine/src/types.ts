@@ -10,8 +10,10 @@ export interface GameConfig {
   draw: boolean;
   /** batidas: simples 1, carroça 2, lá-e-lô 2, cruzada 4. pontos: soma das peças dos adversários. */
   scoring: Scoring;
-  /** Quantidade de rodadas da partida. */
-  rounds: number;
+  /** Pontos para vencer a partida (quem chegar primeiro ganha 1 no placar geral). */
+  target: number;
+  /** obsoleto: a partida agora termina por pontos (ver `target`) */
+  rounds?: number;
   /** Segundos por jogada (0 = sem limite). */
   turnSeconds: number;
   /** Pausa entre rodadas em segundos (0 = só avança quando todos clicarem em "Próxima"). */
@@ -24,7 +26,7 @@ export const DEFAULT_CONFIG: GameConfig = {
   mode: '2x2',
   draw: false,
   scoring: 'batidas',
-  rounds: 10,
+  target: 4,
   turnSeconds: 20,
   pauseSeconds: 5,
   fiveDoubles: 4,

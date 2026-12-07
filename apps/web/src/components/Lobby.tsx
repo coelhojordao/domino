@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { DEFAULT_CONFIG, type BotLevel, type GameConfig, type Mode, type Scoring } from '@domino/engine';
+import { DEFAULT_CONFIG, defaultTarget, matchTarget, type BotLevel, type GameConfig, type Mode, type Scoring } from '@domino/engine';
 import { Tile } from './Tile';
 import { AdSlot } from './AdSlot';
 import { Hall, PlayerAvatar } from './Hall';
@@ -35,7 +35,7 @@ export function Lobby({ onPlay, onOnline, error }: {
 }) {
   const [code, setCode] = useState(() => new URLSearchParams(location.search).get('sala') ?? '');
   const saved = JSON.parse(localStorage.getItem('lobby') || 'null') as LobbyResult | null;
-  const [config, setConfig] = useState<GameConfig>({ ...DEFAULT_CONFIG, ...(saved?.config ?? {}) });
+  const [config, setConfig] = useState<GameConfig>(() => { const c = { ...DEFAULT_CONFIG, ...(saved?.config ?? {}) }; return { ...c, target: matchTarget(c) }; });
   const [level, setLevel] = useState<BotLevel>(saved?.level ?? 'medio');
   const [name, setName] = useState(() => { try { return localStorage.getItem('nick') ?? (saved?.name !== 'Você' ? saved?.name : '') ?? ''; } catch { return ''; } });
   const set = (p: Partial<GameConfig>) => setConfig((c) => ({ ...c, ...p }));
@@ -147,7 +147,7 @@ export function Lobby({ onPlay, onOnline, error }: {
 
         <div className="field">
           <span>Pontuação</span>
-          <Seg<Scoring> value={config.scoring} onChange={(scoring) => set({ scoring })} options={[
+          <Seg<Scoring> value={config.scoring} onChange={(scoring) => set({ scoring, target: defaultTarget(scoring) })} options={[
             { v: 'batidas', label: 'Por batida', hint: 'Simples 1 · Carroça 2 · Lá-e-lô 3 · Cruzada 4' },
             { v: 'pontos', label: 'Soma das peças', hint: 'Quem bate leva a soma das peças dos adversários' },
           ]} />
@@ -168,11 +168,11 @@ export function Lobby({ onPlay, onOnline, error }: {
 
         <div className="row2">
           <div className="field">
-            <span>Rodadas</span>
+            <span>Pontos para vencer</span>
             <div className="stepper">
-              <button onClick={() => set({ rounds: Math.max(1, config.rounds - 1) })}>−</button>
-              <b>{config.rounds}</b>
-              <button onClick={() => set({ rounds: Math.min(50, config.rounds + 1) })}>+</button>
+              <button onClick={() => set({ target: Math.max(config.scoring === 'batidas' ? 1 : 10, config.target - (config.scoring === 'batidas' ? 1 : 10)) })}>−</button>
+              <b>{config.target}</b>
+              <button onClick={() => set({ target: Math.min(config.scoring === 'batidas' ? 30 : 500, config.target + (config.scoring === 'batidas' ? 1 : 10)) })}>+</button>
             </div>
           </div>
           <div className="field">

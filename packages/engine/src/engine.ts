@@ -219,7 +219,17 @@ export function batidaKind(state: GameState, tile: Tile, e = ends(state)): Batid
   const fitsRight = tile[0] === e[1] || tile[1] === e[1];
   const both = fitsLeft && fitsRight;
   if (isDouble(tile)) return both ? 'cruzada' : 'carroca';
-  return both ? 'la-e-lo' : 'simples';
+  // lá-e-lô: cada ponta tem um número diferente e a peça tem os dois (ex.: pontas 4 e 2, bateu com 4-2).
+  // Pontas iguais (4 e 4) não é lá-e-lô: é batida simples.
+  return both && e[0] !== e[1] ? 'la-e-lo' : 'simples';
+}
+
+/** Pontos para vencer: o configurado, ou o padrão de cada tipo de pontuação. */
+export function matchTarget(config: GameConfig): number {
+  return config.target > 0 ? config.target : defaultTarget(config.scoring);
+}
+export function defaultTarget(scoring: GameConfig['scoring']): number {
+  return scoring === 'batidas' ? 4 : 100;
 }
 
 export const BATIDA_POINTS: Record<BatidaKind, number> = {
@@ -266,11 +276,12 @@ function finishRound(state: GameState, batida: { seat: number; kind: BatidaKind 
   state.nextStarter = result.winnerSeat ?? state.current;
   state.log.push({ type: 'roundOver', result });
 
-  if (state.round >= state.config.rounds) {
+  // a partida acaba quando alguém chega nos pontos para vencer
+  if (state.scores.some((s) => s >= matchTarget(state.config))) {
     state.status = 'matchOver';
     const max = Math.max(...state.scores);
     const leaders = state.scores.map((s, t) => (s === max ? t : -1)).filter((t) => t >= 0);
-    // placar geral: quem fez mais rodadas/pontos nesta partida ganha 1 ponto
+    // placar geral: quem ganhou a partida sobe 1
     if (leaders.length === 1) state.series[leaders[0]] += 1;
     state.log.push({ type: 'matchOver', winnerTeam: leaders.length === 1 ? leaders[0] : null });
   } else {

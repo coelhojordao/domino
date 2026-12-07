@@ -56,6 +56,13 @@ export function useLocalGame(config: GameConfig, level: BotLevel, playerName: st
     setGame((g) => { const n = clone(g); nextRound(n); return n; });
   }, []);
 
+  // offline: a próxima partida também começa sozinha depois da tela de fim
+  useEffect(() => {
+    if (game.status !== 'matchOver') return;
+    const t = setTimeout(() => rematchRef.current(), 10_000);
+    return () => clearTimeout(t);
+  }, [game.status, game.series]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /** revanche: mesmos jogadores, subplacar zerado e o placar geral da mesa mantido */
   const rematch = useCallback(() => {
     const g = gameRef.current;
@@ -63,6 +70,9 @@ export function useLocalGame(config: GameConfig, level: BotLevel, playerName: st
     gameRef.current = next;
     setGame(next);
   }, []);
+
+  const rematchRef = useRef(rematch);
+  rematchRef.current = rematch;
 
   return { game, doMove, continueRound, deadline, rematch };
 }

@@ -13,7 +13,7 @@ import { voiceFx, resultSpeech } from '../voice';
 import { BatidaFx } from './BatidaFx';
 import { SettingsPanel } from './SettingsPanel';
 import { useSettings } from '../settings';
-import { avatarEmoji } from '@domino/engine';
+import { avatarEmoji, matchTarget } from '@domino/engine';
 import { interstitial } from '../ads';
 
 const KIND_LABEL: Record<string, string> = {
@@ -249,12 +249,7 @@ export function Table({ ctrl, onExit, roomCode }: { ctrl: GameCtrl; onExit: () =
             </div>
           ))}
           <div className="round-info">
-            <span>Rodada {game.round} de {game.config.rounds} · subplacar</span>
-            <div className="round-dots">
-              {Array.from({ length: Math.min(game.config.rounds, 20) }, (_, i) => (
-                <i key={i} className={i < game.round - 1 ? 'done' : i === game.round - 1 ? 'now' : ''} />
-              ))}
-            </div>
+            <span>Rodada {game.round} · vence com {matchTarget(game.config)} pts</span>
           </div>
         </div>
         <div className="top-actions">
@@ -367,6 +362,9 @@ export function Table({ ctrl, onExit, roomCode }: { ctrl: GameCtrl; onExit: () =
             )}
             {finished && ctrl.offlineMode && <div className="ready-info">Partida offline: não conta no ranking nem dá moedas.</div>}
             <AdSlot kind="box" />
+            {finished && ctrl.nextRoundAt && (
+              <div className="ready-info">Próxima partida começa sozinha em {Math.max(0, Math.ceil((ctrl.nextRoundAt - now) / 1000))}s</div>
+            )}
             {finished ? (
               <div className="row-btns">
                 {ctrl.onRematch && <button className="btn-play" onClick={ctrl.onRematch}>Revanche</button>}

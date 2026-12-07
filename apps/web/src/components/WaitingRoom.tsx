@@ -60,7 +60,7 @@ export function WaitingRoom({ room, snap, recvAt, onExit }: {
         </div>
 
         <p className="rules-line">
-          {snap.config.scoring === 'batidas' ? 'Pontuação por batida' : 'Soma das peças'} · {snap.config.rounds} rodadas
+          {snap.config.scoring === 'batidas' ? 'Pontuação por batida' : 'Soma das peças'} · vence quem fizer {snap.config.target ?? 4} pontos
           · {snap.config.turnSeconds ? `${snap.config.turnSeconds}s por jogada` : 'sem limite de tempo'}
           {snap.config.draw ? ' · com compra' : ''}
         </p>

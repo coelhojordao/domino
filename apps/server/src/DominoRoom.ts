@@ -1,6 +1,6 @@
 import { Room, type Client } from 'colyseus';
 import {
-  applyMove, botMove, createGame, DEFAULT_CONFIG, nextRound, seatCount, viewFor,
+  applyMove, botMove, createGame, DEFAULT_CONFIG, defaultTarget, nextRound, seatCount, viewFor,
   type BotLevel, type GameConfig, type GameState, type Move,
 } from '@domino/engine';
 import { identify, recordMatch, reportPlayer, chatBannedUntil, censor, type MatchResult } from './players';
@@ -35,7 +35,7 @@ function sanitizeConfig(c: Partial<GameConfig> = {}): GameConfig {
     mode,
     draw: !!c.draw && mode === '1x1',
     scoring: c.scoring === 'pontos' ? 'pontos' : 'batidas',
-    rounds: Math.min(50, Math.max(1, Math.floor(Number(c.rounds) || DEFAULT_CONFIG.rounds))),
+    target: Math.min(500, Math.max(1, Math.floor(Number(c.target) || defaultTarget(c.scoring === 'pontos' ? 'pontos' : 'batidas')))),
     turnSeconds: [0, 10, 20, 30].includes(Number(c.turnSeconds)) ? Number(c.turnSeconds) : 20,
     pauseSeconds: [0, 3, 5, 10].includes(Number(c.pauseSeconds)) ? Number(c.pauseSeconds) : 5,
     fiveDoubles: c.fiveDoubles === 0 || c.fiveDoubles === 2 ? c.fiveDoubles : 4,
@@ -66,7 +66,7 @@ export class DominoRoom extends Room {
   async onCreate(options: RoomOptions) {
     this.kind = options.kind === 'private' || options.kind === 'solo' ? options.kind : 'public';
     this.config = this.kind === 'public'
-      ? { ...DEFAULT_CONFIG, mode: sanitizeConfig({ mode: options.mode }).mode, rounds: 6, turnSeconds: 20 }
+      ? { ...DEFAULT_CONFIG, mode: sanitizeConfig({ mode: options.mode }).mode, target: 4, turnSeconds: 20 }
       : sanitizeConfig(options.config);
     this.level = (['facil', 'medio', 'dificil'] as const).includes(options.level as never) ? options.level! : 'medio';
     const n = seatCount(this.config);
@@ -236,12 +236,21 @@ export class DominoRoom extends Room {
     this.schedule();
   }
 
+  private autoRematch() {
+    if (this.phase === 'finished' && this.slots.some((s) => s.sessionId)) this.startMatch();
+  }
+
   /** Agenda o próximo passo: jogada de bot, tempo esgotado ou próxima rodada. */
   private schedule() {
     this.clearTimers();
     this.turnEndsAt = null;
-    this.nextRoundAt = null;
     const g = this.game;
+    if (g && this.phase === 'finished' && this.nextRoundAt) {
+      // alguém entrou/saiu durante a tela de fim: mantém a contagem da próxima partida
+      this.later(Math.max(0, this.nextRoundAt - Date.now()), () => this.autoRematch());
+      return;
+    }
+    this.nextRoundAt = null;
     if (!g || this.phase !== 'playing') return;
 
     if (g.status === 'roundOver') {
@@ -255,7 +264,16 @@ export class DominoRoom extends Room {
       }
       return;
     }
-    if (g.status === 'matchOver') { this.phase = 'finished'; this.sync(); void this.recordResults(); return; }
+    if (g.status === 'matchOver') {
+      this.phase = 'finished';
+      // nova partida começa sozinha (subplacar zera, placar geral fica); "Revanche" adianta
+      const ms = 4000 + Math.max(this.config.pauseSeconds, 6) * 1000;
+      this.nextRoundAt = Date.now() + ms;
+      this.later(ms, () => this.autoRematch());
+      this.sync();
+      void this.recordResults();
+      return;
+    }
 
     const seat = g.current;
     const slot = this.slots[seat];

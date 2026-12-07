@@ -58,8 +58,9 @@ describe('motor', () => {
       for (const draw of [false, true]) {
         it(`partida completa ${mode} ${scoring} compra=${draw}`, () => {
           for (let seed = 1; seed <= 15; seed++) {
-            const g = playMatch({ ...DEFAULT_CONFIG, mode, scoring, draw, rounds: 5 }, seed);
-            expect(g.round).toBe(5);
+            const target = scoring === 'batidas' ? 5 : 60;
+            const g = playMatch({ ...DEFAULT_CONFIG, mode, scoring, draw, target }, seed);
+            expect(Math.max(...g.scores)).toBeGreaterThanOrEqual(target);
             expect(g.scores.reduce((a, b) => a + b, 0)).toBeGreaterThan(0);
           }
         });
@@ -71,7 +72,7 @@ describe('motor', () => {
     let wins = 0, losses = 0;
     for (let seed = 1; seed <= 200; seed++) {
       const rng = seeded(seed);
-      const g = createGame({ ...DEFAULT_CONFIG, rounds: 1 }, bots(4), rng);
+      const g = createGame({ ...DEFAULT_CONFIG, target: 1 }, bots(4), rng);
       while (g.status === 'playing') applyMove(g, botMove(g, g.current % 2 === 0 ? 'dificil' : 'facil', rng));
       if (g.scores[0] > g.scores[1]) wins++; else if (g.scores[1] > g.scores[0]) losses++;
     }
@@ -83,7 +84,7 @@ describe('regra das 5 carroças', () => {
   it('quem recebe 5+ carroças ganha a rodada na hora, sem mudar a distribuição', () => {
     let found = 0;
     for (let seed = 1; seed <= 4000 && found < 3; seed++) {
-      const g = createGame({ ...DEFAULT_CONFIG, rounds: 3 }, bots(4), seeded(seed));
+      const g = createGame({ ...DEFAULT_CONFIG, target: 10 }, bots(4), seeded(seed));
       const lucky = g.seats.findIndex((s) => s.hand.filter((t) => t[0] === t[1]).length >= 5);
       if (lucky < 0) { expect(g.status).toBe('playing'); continue; }
       found++;
@@ -105,9 +106,9 @@ describe('variação: valor das 5 carroças', () => {
   for (const v of [0, 2] as const) {
     it(`fiveDoubles = ${v}`, () => {
       for (let seed = 1; seed <= 4000; seed++) {
-        const probe = createGame({ ...DEFAULT_CONFIG, rounds: 3 }, bots(4), seeded(seed));
+        const probe = createGame({ ...DEFAULT_CONFIG, target: 10 }, bots(4), seeded(seed));
         if (probe.lastResult?.kind !== 'cinco-carrocas') continue;
-        const g = createGame({ ...DEFAULT_CONFIG, rounds: 3, fiveDoubles: v }, bots(4), seeded(seed));
+        const g = createGame({ ...DEFAULT_CONFIG, target: 10, fiveDoubles: v }, bots(4), seeded(seed));
         if (v === 0) { expect(g.status).toBe('playing'); expect(g.lastResult).toBeNull(); }
         else { expect(g.lastResult?.points).toBe(2); }
         return;
@@ -132,6 +133,20 @@ describe('missões do dia', () => {
 });
 
 describe('ajustes de regra (dez/2026)', () => {
+  it('lá-e-lô só com pontas diferentes; pontas iguais é batida simples', () => {
+    const g = createGame({ ...DEFAULT_CONFIG, mode: '1x1' }, bots(2), seeded(1));
+    expect(batidaKind(g, [4, 2], [4, 2])).toBe('la-e-lo');
+    expect(batidaKind(g, [4, 1], [4, 4])).toBe('simples');
+    expect(batidaKind(g, [4, 4], [4, 4])).toBe('cruzada');
+  });
+
+  it('a partida acaba quando alguém chega nos pontos para vencer', () => {
+    const g = playMatch({ ...DEFAULT_CONFIG, target: 4 }, 11);
+    const w = g.scores.findIndex((s) => s >= 4);
+    expect(w).toBeGreaterThanOrEqual(0);
+    expect(g.series[w]).toBe(1);
+  });
+
   it('lá-e-lô vale 2 pontos', () => expect(BATIDA_POINTS['la-e-lo']).toBe(2));
 
   /** monta uma mesa 1x1 controlada: pontas 2 e 3 */
@@ -167,7 +182,7 @@ describe('ajustes de regra (dez/2026)', () => {
   });
 
   it('placar geral: 1 ponto para quem vence a partida e segue na revanche', () => {
-    const g = playMatch({ ...DEFAULT_CONFIG, rounds: 3 }, 7);
+    const g = playMatch({ ...DEFAULT_CONFIG, target: 4 }, 7);
     const max = Math.max(...g.scores);
     const leaders = g.scores.filter((s) => s === max).length;
     expect(g.series.reduce((a, b) => a + b, 0)).toBe(leaders === 1 ? 1 : 0);
