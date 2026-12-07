@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CATALOG, ACHIEVEMENTS, avatarEmoji, levelFromXp, REWARDS, type ItemSlot } from '@domino/engine';
-import { api, type Profile, type Ranking } from '../player';
+import { api, type Profile, type Ranking, type RankPeriod } from '../player';
 import { rewarded } from '../ads';
 import { Icon } from './Icon';
 import { Tile } from './Tile';
@@ -95,41 +95,64 @@ function ProfileTab({ p, onGoogle, onLogout }: { p: Profile; onGoogle: (c: strin
   );
 }
 
-const RANK_KEY = 'rankingCache';
-function readRankingCache(): Ranking | null {
+const PERIODS: { k: RankPeriod; label: string; title: string; empty: string }[] = [
+  { k: 'dia', label: 'Hoje', title: 'Ranking do dia', empty: 'Ninguém pontuou hoje ainda.' },
+  { k: 'semana', label: 'Semana', title: 'Ranking da semana', empty: 'Ninguém pontuou ainda esta semana.' },
+  { k: 'geral', label: 'Geral', title: 'Ranking geral', empty: 'Ninguém pontuou ainda.' },
+];
+function readRankingCache(k: RankPeriod): Ranking | null {
   try {
-    const c = JSON.parse(localStorage.getItem(RANK_KEY) ?? 'null') as { at: number; data: Ranking } | null;
-    // cache de outra semana não serve
-    return c && Date.now() - c.at < 24 * 3600_000 && new Date(c.data.endsAt + 'T00:00:00').getTime() > Date.now() ? c.data : null;
+    const c = JSON.parse(localStorage.getItem(`rankingCache:${k}`) ?? 'null') as { at: number; data: Ranking } | null;
+    if (!c) return null;
+    // dia/semana: cache de um período que já acabou não serve
+    if (c.data.endsAt && new Date(c.data.endsAt + 'T00:00:00-03:00').getTime() <= Date.now()) return null;
+    return Date.now() - c.at < 24 * 3600_000 ? c.data : null;
   } catch { return null; }
 }
-function writeRankingCache(data: Ranking) {
-  try { localStorage.setItem(RANK_KEY, JSON.stringify({ at: Date.now(), data })); } catch { /* */ }
+function writeRankingCache(k: RankPeriod, data: Ranking) {
+  try { localStorage.setItem(`rankingCache:${k}`, JSON.stringify({ at: Date.now(), data })); } catch { /* */ }
 }
 
 function RankingTab() {
+  const [period, setPeriod] = useState<RankPeriod>('semana');
   // mostra na hora o último ranking salvo e atualiza por trás
-  const [r, setR] = useState<Ranking | null>(() => readRankingCache());
+  const [byPeriod, setByPeriod] = useState<Partial<Record<RankPeriod, Ranking>>>(() => {
+    const o: Partial<Record<RankPeriod, Ranking>> = {};
+    PERIODS.forEach(({ k }) => { const c = readRankingCache(k); if (c) o[k] = c; });
+    return o;
+  });
   const [err, setErr] = useState(false);
   useEffect(() => {
-    api.ranking()
-      .then((x) => { setR(x); writeRankingCache(x); })
+    setErr(false);
+    api.ranking(period)
+      .then((x) => { setByPeriod((o) => ({ ...o, [period]: x })); writeRankingCache(period, x); })
       .catch(() => setErr(true));
-  }, []);
-  if (err && !r) return <div className="hall-empty">Não deu para carregar o ranking agora.</div>;
-  if (!r) return <div className="hall-empty"><div className="spinner" /></div>;
-  const ends = new Date(r.endsAt + 'T00:00:00');
-  const days = Math.max(0, Math.ceil((ends.getTime() - Date.now()) / 86_400_000));
+  }, [period]);
+  const r = byPeriod[period];
+  const info = PERIODS.find((p) => p.k === period)!;
+  const tabs = (
+    <div className="rk-tabs">
+      {PERIODS.map((p) => <button key={p.k} className={p.k === period ? 'on' : ''} onClick={() => setPeriod(p.k)}>{p.label}</button>)}
+    </div>
+  );
+  if (!r) return <div className="hall-ranking">{tabs}{err ? <div className="hall-empty">Não deu para carregar o ranking agora.</div> : <div className="hall-empty"><div className="spinner" /></div>}</div>;
+  const left = r.endsAt ? new Date(r.endsAt + 'T00:00:00-03:00').getTime() - Date.now() : 0;
+  const days = Math.max(0, Math.ceil(left / 86_400_000));
+  const hours = Math.max(0, Math.ceil(left / 3_600_000));
+  const sub = period === 'geral' ? 'Desde o começo' : period === 'dia'
+    ? `Zera à meia-noite · faltam ${hours}h`
+    : `Zera toda segunda-feira · ${days <= 1 ? 'termina hoje' : `faltam ${days} dias`}`;
   return (
     <div className="hall-ranking">
+      {tabs}
       <div className="rk-head">
-        <div><b>Ranking da semana</b><small>Zera toda segunda-feira · {days === 0 ? 'termina hoje' : `faltam ${days} dia${days > 1 ? 's' : ''}`}</small></div>
+        <div><b>{info.title}</b><small>{sub}</small></div>
         {r.me && <div className="rk-me">Você: {r.me.position ? <b>{r.me.position}º</b> : 'sem posição'} · {r.me.points} pts</div>}
       </div>
-      {!r.top.length && <div className="hall-empty">Ninguém pontuou ainda esta semana. Seja o primeiro! 🏆</div>}
+      {!r.top.length && <div className="hall-empty">{info.empty} Seja o primeiro! 🏆</div>}
       <ol className="rk-list">
         {r.top.map((t) => (
-          <li key={t.position} className={`${t.isMe ? 'me' : ''} pos${t.position}`}>
+          <li key={`${t.position}-${t.nick}`} className={`${t.isMe ? 'me' : ''} pos${t.position}`}>
             <span className="rk-pos">{t.position <= 3 ? ['🥇', '🥈', '🥉'][t.position - 1] : `${t.position}º`}</span>
             <PlayerAvatar avatar={t.avatar} name={t.nick} size={34} />
             <span className="rk-nick">{t.nick}{t.isMe && <em> (você)</em>}</span>

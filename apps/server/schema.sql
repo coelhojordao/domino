@@ -48,3 +48,9 @@ alter table players add column if not exists chat_banned_until timestamptz;
 create table if not exists mission_progress (player_id uuid not null references players(id) on delete cascade, day date not null, key text not null, progress int not null default 0, claimed boolean not null default false, primary key (player_id, day, key));
 create table if not exists reports (id bigserial primary key, reporter_id uuid references players(id) on delete set null, reported_id uuid not null references players(id) on delete cascade, room text, reason text, messages jsonb, created_at timestamptz not null default now());
 create index if not exists reports_reported_idx on reports (reported_id, created_at desc);
+
+-- Ranking do dia (dez/2026). O ranking geral soma o weekly_scores.
+create table if not exists daily_scores (player_id uuid not null references players(id) on delete cascade, day date not null,
+  points int not null default 0, games int not null default 0, wins int not null default 0, primary key (player_id, day));
+create index if not exists daily_scores_ranking_idx on daily_scores (day, points desc, wins desc, games asc) include (player_id);
+create index if not exists weekly_scores_player_idx on weekly_scores (player_id);

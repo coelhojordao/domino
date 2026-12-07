@@ -26,8 +26,9 @@ export interface Profile {
   missions: { key: string; title: string; goal: number; progress: number; reward: number; claimed: boolean }[];
   chatBannedUntil: string | null;
 }
+export type RankPeriod = 'dia' | 'semana' | 'geral';
 export interface Ranking {
-  weekStart: string; endsAt: string;
+  period?: RankPeriod; weekStart: string; endsAt: string;
   top: { position: number; nick: string; avatar: string; points: number; games: number; wins: number; isMe: boolean }[];
   me: { position: number | null; points: number } | null;
 }
@@ -46,7 +47,7 @@ export const api = {
   buy: (item: string) => post<Profile>('/buy', { item }),
   equip: (item: string) => post<Profile>('/equip', { item }),
   adReward: () => post<Profile>('/ad-reward', {}),
-  ranking: () => post<Ranking>('/ranking', {}),
+  ranking: (period: RankPeriod = 'semana') => post<Ranking>('/ranking', { period }),
   online: () => fetch(`${API}/online`).then((r) => r.json() as Promise<{ online: number; db: boolean }>),
   config: () => fetch(`${API}/config`).then((r) => r.json() as Promise<{ googleClientId: string | null }>),
   google: (credential: string, nick: string) => post<Profile>('/google', { credential, nick }),
@@ -80,7 +81,7 @@ function writeCache(p: Profile, nick: string) {
 }
 /** Chamar quando algo muda no servidor (fim de partida, compra em outra aba…). */
 export function invalidateProfile() {
-  try { localStorage.removeItem(CACHE_KEY); localStorage.removeItem('rankingCache'); } catch { /* */ }
+  try { localStorage.removeItem(CACHE_KEY); ['dia', 'semana', 'geral'].forEach((k) => localStorage.removeItem(`rankingCache:${k}`)); } catch { /* */ }
 }
 
 /** Perfil do jogador: mostra na hora a cópia salva e só consulta o servidor quando precisa. */

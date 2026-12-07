@@ -235,65 +235,84 @@ export async function recordMatch(m: MatchResult) {
         points = weekly_scores.points + excluded.points,
         games = weekly_scores.games + 1,
         wins = weekly_scores.wins + excluded.wins`;
+    await tx`
+      insert into daily_scores (player_id, day, points, games, wins)
+      values (${m.playerId}, (now() at time zone 'America/Sao_Paulo')::date, ${points}, 1, ${m.won ? 1 : 0})
+      on conflict (player_id, day) do update set
+        points = daily_scores.points + excluded.points,
+        games = daily_scores.games + 1,
+        wins = daily_scores.wins + excluded.wins`;
   });
   await advanceMissions(m.playerId, { won: m.won, roundsWon: m.roundsWon, batidas: m.batidas, mode: m.mode, kind: m.kind });
   invalidateRanking();
   return { coins, points };
 }
 
-/** Segunda-feira da semana atual (horário de Brasília), calculada sem ir ao banco. */
-function weekBounds() {
-  const today = new Date(Date.now() - 3 * 3600_000); // Brasília (UTC-3, sem horário de verão)
-  const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+export type RankPeriod = 'dia' | 'semana' | 'geral';
+
+/** Início e fim do período no horário de Brasília (UTC-3, sem horário de verão), sem ir ao banco. */
+function periodBounds(period: RankPeriod) {
+  const now = new Date(Date.now() - 3 * 3600_000);
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const iso = (x: Date) => x.toISOString().slice(0, 10);
+  if (period === 'dia') return { start: iso(d), endsAt: iso(new Date(d.getTime() + 86_400_000)) };
   d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
-  const end = new Date(d.getTime() + 7 * 86_400_000);
-  return { weekStart: d.toISOString().slice(0, 10), endsAt: end.toISOString().slice(0, 10) };
+  if (period === 'semana') return { start: iso(d), endsAt: iso(new Date(d.getTime() + 7 * 86_400_000)) };
+  return { start: '', endsAt: '' };
 }
 
 type TopRow = { id: string; position: number; nick: string; avatar: string; points: number; games: number; wins: number };
-/** O top 20 é igual para todo mundo: guarda na memória e só refaz a consulta a cada 30 s ou quando termina uma partida. */
-let topCache: { at: number; week: string; rows: TopRow[] } | null = null;
+/** O top 20 é igual para todo mundo: fica na memória por 30 s (ou até terminar uma partida). */
+const topCache = new Map<string, { at: number; rows: TopRow[] }>();
 const TOP_TTL = 30_000;
-export function invalidateRanking() { topCache = null; }
+export function invalidateRanking() { topCache.clear(); }
 
-async function topOfWeek(week: string): Promise<TopRow[]> {
-  if (topCache && topCache.week === week && Date.now() - topCache.at < TOP_TTL) return topCache.rows;
-  const rows = await sql!`
-    select ws.player_id as id,
-           rank() over (order by ws.points desc)::int as position,
-           p.nick, p.equipped->>'avatar' as avatar, ws.points, ws.games, ws.wins
-    from weekly_scores ws join players p on p.id = ws.player_id
-    where ws.week_start = ${week} and ws.points > 0
-    order by ws.points desc, ws.wins desc, ws.games asc
-    limit 20`;
-  topCache = { at: Date.now(), week, rows: rows as unknown as TopRow[] };
-  return topCache.rows;
+/** Pontos por jogador no período (subconsulta reaproveitada pelo top e pela posição). */
+function scoresOf(period: RankPeriod, start: string) {
+  if (period === 'dia') return sql!`select player_id, points, games, wins from daily_scores where day = ${start}`;
+  if (period === 'semana') return sql!`select player_id, points, games, wins from weekly_scores where week_start = ${start}`;
+  return sql!`select player_id, sum(points)::int as points, sum(games)::int as games, sum(wins)::int as wins from weekly_scores group by player_id`;
 }
 
-/** Só os pontos e a posição de quem pediu, numa consulta só (sem montar o perfil inteiro). */
-async function myWeek(token: string, week: string) {
+async function topOf(period: RankPeriod, start: string): Promise<TopRow[]> {
+  const key = period + start;
+  const hit = topCache.get(key);
+  if (hit && Date.now() - hit.at < TOP_TTL) return hit.rows;
+  const rows = await sql!`
+    select s.player_id as id, rank() over (order by s.points desc)::int as position,
+           p.nick, p.equipped->>'avatar' as avatar, s.points, s.games, s.wins
+    from (${scoresOf(period, start)}) s join players p on p.id = s.player_id
+    where s.points > 0
+    order by s.points desc, s.wins desc, s.games asc
+    limit 20`;
+  topCache.set(key, { at: Date.now(), rows: rows as unknown as TopRow[] });
+  return rows as unknown as TopRow[];
+}
+
+/** Só os pontos e a posição de quem pediu, numa consulta só. */
+async function myRank(token: string, period: RankPeriod, start: string) {
   const h = hashToken(token);
   const [r] = await sql!`
     with me as (
       select coalesce((select player_id from player_tokens where token_hash = ${h}),
                       (select id from players where token_hash = ${h})) as id
-    )
-    select me.id, coalesce(ws.points, 0)::int as points,
-           case when coalesce(ws.points, 0) > 0 then
-             (select count(*)::int + 1 from weekly_scores o where o.week_start = ${week} and o.points > ws.points)
-           end as position
-    from me left join weekly_scores ws on ws.player_id = me.id and ws.week_start = ${week}
+    ), s as (${scoresOf(period, start)})
+    select me.id, coalesce(mine.points, 0)::int as points,
+           case when coalesce(mine.points, 0) > 0 then (select count(*)::int + 1 from s where s.points > mine.points) end as position
+    from me left join s mine on mine.player_id = me.id
     where me.id is not null`;
   return r ? { id: r.id as string, points: r.points as number, position: r.position as number | null } : null;
 }
 
-/** Top da semana + a posição de quem pediu. */
-export async function ranking(token: unknown) {
+/** Top do período (dia, semana ou geral) + a posição de quem pediu. */
+export async function ranking(token: unknown, period: unknown = 'semana') {
   if (!sql) throw new Error('db-off');
-  const { weekStart, endsAt } = weekBounds();
-  const [top, me] = await Promise.all([topOfWeek(weekStart), validToken(token) ? myWeek(token, weekStart) : null]);
+  const p: RankPeriod = period === 'dia' || period === 'geral' ? period : 'semana';
+  const { start, endsAt } = periodBounds(p);
+  const [top, me] = await Promise.all([topOf(p, start), validToken(token) ? myRank(token, p, start) : null]);
   return {
-    weekStart,
+    period: p,
+    weekStart: start,
     endsAt,
     top: top.map((r) => ({ position: r.position, nick: r.nick, avatar: r.avatar, points: r.points, games: r.games, wins: r.wins, isMe: me?.id === r.id })),
     me: me ? { position: me.position, points: me.points } : null,
