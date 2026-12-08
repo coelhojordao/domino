@@ -70,7 +70,9 @@ export class DominoRoom extends Room {
       : sanitizeConfig(options.config);
     this.level = (['facil', 'medio', 'dificil'] as const).includes(options.level as never) ? options.level! : 'medio';
     const n = seatCount(this.config);
-    this.maxClients = this.kind === 'solo' ? 1 : n;
+    // folga para quem atualiza a página (a conexão antiga fica reservada enquanto espera reconectar);
+    // a lotação de verdade é controlada no onJoin
+    this.maxClients = this.kind === 'solo' ? 2 : n * 2;
     this.slots = Array.from({ length: n }, () => ({ sessionId: null, name: '', connected: false, isBot: false }));
 
     if (this.kind === 'solo') await this.setPrivate(true);
@@ -107,6 +109,14 @@ export class DominoRoom extends Room {
     const who = await identify(options?.token);
     const name = clean(options?.name, 16) || 'Jogador';
     if (this.phase !== 'waiting') { await this.rejoin(client, who, name); return; }
+    // sala de espera: se a própria pessoa caiu (atualizou a página), volta para o mesmo lugar
+    const own = this.slots.findIndex((s) => s.sessionId && !s.connected && ((!!who?.id && s.playerId === who.id) || s.name === name));
+    if (own >= 0) {
+      this.dropOld(this.slots[own].sessionId);
+      this.slots[own] = { ...this.slots[own], sessionId: client.sessionId, connected: true };
+      this.sync();
+      return;
+    }
     const seat = this.slots.findIndex((s) => !s.sessionId && !s.isBot);
     if (seat < 0) throw new Error('Mesa cheia');
     if (this.slots[seat].sessionId) throw new Error('Mesa cheia'); // outro entrou enquanto consultava o banco
@@ -130,11 +140,23 @@ export class DominoRoom extends Room {
 
   onDrop(client: Client) {
     const seat = this.seatOf(client);
-    if (seat < 0 || this.phase === 'waiting') return;
+    if (seat < 0) return;
+    // caiu ou atualizou a página: segura o lugar (inclusive na sala de espera, e mesmo sendo o dono)
     this.slots[seat].connected = false;
     this.sync();
-    this.schedule(); // se era a vez dele, o bot assume
-    this.allowReconnection(client, 45);
+    if (this.phase !== 'waiting') this.schedule(); // se era a vez dele, o bot assume
+    const pending = this.allowReconnection(client, this.phase === 'waiting' ? 60 : 45);
+    this.pendingReconnect.set(client.sessionId, pending);
+    pending.then(() => this.pendingReconnect.delete(client.sessionId), () => this.pendingReconnect.delete(client.sessionId));
+  }
+
+  /** Quem voltou por outra conexão: libera a reserva da antiga. */
+  private pendingReconnect = new Map<string, { reject: (e?: unknown) => void }>();
+  private dropOld(sessionId: string | null) {
+    if (!sessionId) return;
+    const p = this.pendingReconnect.get(sessionId);
+    this.pendingReconnect.delete(sessionId);
+    try { p?.reject(new Error('substituido')); } catch { /* */ }
   }
 
   onReconnect(client: Client) {
@@ -179,15 +201,16 @@ export class DominoRoom extends Room {
   private async rejoin(client: Client, who: { id: string; avatar: string } | null, name: string) {
     const same = (n: string, id?: string) => (!!who?.id && id === who.id) || n === name;
     const all = this.slots.map((s, i) => ({ s, i }));
-    const open = all.filter(({ s }) => s.isBot && s.left && !s.sessionId);
+    // qualquer lugar de bot pode ser assumido por uma pessoa (de quem saiu ou bot desde o início)
+    const open = all.filter(({ s }) => s.isBot && !s.sessionId);
     // a própria pessoa: lugar que ela largou, ou o dela que ainda está "caído" (fechou a aba e abriu de novo)
-    const mine = open.find(({ s }) => same(s.left!.name, s.left!.playerId))
+    const mine = open.find(({ s }) => s.left && same(s.left.name, s.left.playerId))
       ?? all.find(({ s }) => s.sessionId && !s.connected && !s.isBot && same(s.name, s.playerId));
-    const pick = mine ?? open[0];
+    const pick = mine ?? open.find(({ s }) => s.left) ?? open[0];
     if (!pick) throw new Error('Partida em andamento, mesa cheia');
     const seat = pick.i;
     const avatar = pick.s.left?.avatar ?? pick.s.avatar;
-    if (pick.s.sessionId) presence.online = Math.max(0, presence.online - 1); // a conexão antiga deixa de contar
+    if (pick.s.sessionId) { presence.online = Math.max(0, presence.online - 1); this.dropOld(pick.s.sessionId); } // a conexão antiga deixa de contar
     this.slots[seat] = {
       sessionId: client.sessionId, name, connected: true, isBot: false,
       playerId: who?.id, avatar: who?.avatar ?? avatar, bannedUntil: await chatBannedUntil(who?.id),
@@ -204,12 +227,12 @@ export class DominoRoom extends Room {
     this.schedule();
   }
 
-  /** Sala em jogo só aceita entrada se tem lugar de alguém que saiu; a privada nunca tranca (entra pelo código). */
+  /** Sala em jogo só aceita entrada se tem lugar de bot para assumir; a privada nunca tranca (entra pelo código). */
   private updateLock() {
     if (this.kind === 'solo' || this.kind === 'private') return;
     const playing = this.phase !== 'waiting';
-    const hasLeftSeat = this.slots.some((s) => s.isBot && s.left && !s.sessionId);
-    if (playing && !hasLeftSeat) void this.lock(); else if (playing) void this.unlock();
+    const hasBotSeat = this.slots.some((s) => s.isBot && !s.sessionId);
+    if (playing && !hasBotSeat) void this.lock(); else if (playing) void this.unlock();
   }
 
   private seatOf(client: Client) { return this.slots.findIndex((s) => s.sessionId === client.sessionId); }

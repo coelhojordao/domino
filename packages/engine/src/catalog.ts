@@ -54,7 +54,7 @@ export const REWARDS = {
   adPerDay: 5,
 };
 
-/** Pontos do ranking semanal: rodadas ganhas pelo time + 5 por vitória. Contra só bots vale metade. */
+/** Pontos do ranking semanal: rodadas ganhas pelo time + 5 por vitória. Contra só bots vale metade (só para XP: essas partidas não entram no ranking). */
 export function rankingPoints(roundsWon: number, won: boolean, soloVsBots: boolean) {
   const p = roundsWon + (won ? 5 : 0);
   return soloVsBots ? Math.floor(p / 2) : p;

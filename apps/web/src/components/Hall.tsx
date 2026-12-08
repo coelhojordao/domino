@@ -90,7 +90,7 @@ function ProfileTab({ p, onGoogle, onLogout }: { p: Profile; onGoogle: (c: strin
           </>
         )}
       </div>
-      <p className="hint">O progresso conta nas partidas online e contra bots no servidor. Contra bots vale metade no ranking.</p>
+      <p className="hint">O progresso conta nas partidas online e contra bots no servidor. Partidas só contra bots dão moedas e XP, mas não contam no ranking.</p>
     </div>
   );
 }
@@ -161,7 +161,7 @@ function RankingTab() {
           </li>
         ))}
       </ol>
-      <p className="hint">Pontos: cada rodada que seu time ganha vale 1, vencer a partida vale +5. Contra só bots vale metade.</p>
+      <p className="hint">Pontos: cada rodada que seu time ganha vale 1, vencer a partida vale +5. Só contam partidas com pelo menos 2 pessoas.</p>
     </div>
   );
 }

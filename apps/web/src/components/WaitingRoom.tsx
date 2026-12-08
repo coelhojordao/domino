@@ -52,6 +52,7 @@ export function WaitingRoom({ room, snap, recvAt, onExit }: {
               <div className="slot-name">
                 {s.empty ? 'Aguardando jogador…' : s.name}
                 {i === snap.mySeat && <em> (você)</em>}
+                {!s.empty && !s.isBot && s.connected === false && <em className="offline-tag"> reconectando…</em>}
               </div>
               {i === snap.hostSeat && !s.empty && <span className="host-tag">dono</span>}
               {snap.config.mode === '2x2' && <span className={`team-chip t${i % 2}`}>Dupla {i % 2 === 0 ? 'A' : 'B'}</span>}

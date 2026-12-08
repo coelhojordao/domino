@@ -228,14 +228,15 @@ export async function recordMatch(m: MatchResult) {
         best_streak = greatest(best_streak, ${m.won ? sql`streak + 1` : 0}),
         last_seen = now()
       where id = ${m.playerId}`;
-    await tx`
+    // ranking (dia/semana/geral) só conta partida com pelo menos 2 pessoas; contra só bots fica fora
+    if (!m.soloVsBots) await tx`
       insert into weekly_scores (player_id, week_start, points, games, wins)
       values (${m.playerId}, ${WEEK!}, ${points}, 1, ${m.won ? 1 : 0})
       on conflict (player_id, week_start) do update set
         points = weekly_scores.points + excluded.points,
         games = weekly_scores.games + 1,
         wins = weekly_scores.wins + excluded.wins`;
-    await tx`
+    if (!m.soloVsBots) await tx`
       insert into daily_scores (player_id, day, points, games, wins)
       values (${m.playerId}, (now() at time zone 'America/Sao_Paulo')::date, ${points}, 1, ${m.won ? 1 : 0})
       on conflict (player_id, day) do update set

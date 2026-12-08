@@ -55,7 +55,7 @@ const server = new Server({
 server.define('publica', DominoRoom, { kind: 'public' }).filterBy(['mode']);
 // Sala privada: entra só quem tem o código.
 server.define('privada', DominoRoom, { kind: 'private' });
-// Contra bots: roda no servidor para o progresso contar (vale metade no ranking).
+// Contra bots: roda no servidor para o progresso contar (dá moedas e XP, mas não entra no ranking).
 server.define('solo', DominoRoom, { kind: 'solo' });
 
 server.listen(port).then(() => {
