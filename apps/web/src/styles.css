@@ -593,3 +593,22 @@ body.no-confetti .fx-confetti { display: none; }
   background: #111; border: 2px solid var(--gold); color: #fff; font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; z-index: 3; box-shadow: 0 2px 6px rgba(0,0,0,.4); }
 .ring-secs.hurry { border-color: var(--t1); background: var(--t1); animation: bump .4s; }
 .narrow .ring-secs { min-width: 18px; height: 18px; font-size: 10px; right: -5px; bottom: -5px; }
+
+/* monte (peças para comprar) — canto inferior direito da mesa */
+.boneyard { position: absolute; right: 16px; bottom: 12px; display: flex; align-items: center; gap: 10px; padding: 8px 14px 8px 10px; border-radius: 14px;
+  background: rgba(0,0,0,.4); border: 2px solid rgba(255,255,255,.12); color: #fff; font: inherit; cursor: default; }
+.boneyard .by-stack { position: relative; width: 40px; height: 40px; }
+.boneyard .by-stack > span { position: absolute; left: 6px; bottom: 2px; }
+.boneyard .by-text { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.05; }
+.boneyard .by-text b { font-size: 24px; font-variant-numeric: tabular-nums; }
+.boneyard .by-text small { font-size: 11px; opacity: .8; }
+.boneyard.empty { opacity: .55; }
+.boneyard.must { border-color: var(--gold); cursor: pointer; animation: byPulse 1.1s ease-in-out infinite; }
+.boneyard.must .by-text b { color: var(--gold); }
+@keyframes byPulse { 0%,100% { box-shadow: 0 0 0 0 rgba(244,183,64,.55); } 50% { box-shadow: 0 0 0 8px rgba(244,183,64,0); } }
+.narrow .boneyard { right: 8px; bottom: 8px; padding: 5px 9px 5px 6px; gap: 6px; }
+.narrow .boneyard .by-stack { width: 30px; height: 32px; }
+.narrow .boneyard .by-text b { font-size: 18px; }
+.boneyard:disabled { opacity: 1; filter: none; }
+.boneyard.empty:disabled { opacity: .55; }
+.boneyard .by-stack { width: 46px; height: 46px; }

@@ -288,9 +288,30 @@ export function Table({ ctrl, onExit, roomCode }: { ctrl: GameCtrl; onExit: () =
             {e && (
               <div className="ends-info">
                 Pontas <b>{e[0]}</b><span>·</span><b>{e[1]}</b>
-                {game.config.draw && <em>Monte {game.boneyard.length}</em>}
               </div>
             )}
+            {game.config.draw && (() => {
+              const n = game.boneyard.length;
+              const mustDraw = myTurn && moves[0]?.type === 'draw';
+              return (
+                <button
+                  className={`boneyard ${n === 0 ? 'empty' : ''} ${mustDraw ? 'must' : ''}`}
+                  disabled={!mustDraw}
+                  onClick={() => mustDraw && doMove({ type: 'draw' })}
+                  title={mustDraw ? 'Clique para comprar uma peça' : 'Peças que sobram para comprar'}
+                >
+                  <span className="by-stack">
+                    {Array.from({ length: Math.min(n, 6) }, (_, k) => (
+                      <span key={k} style={{ transform: `translate(${k * 3}px, ${-k * 3}px)` }}><Tile a={0} b={0} size={14} vertical faceDown /></span>
+                    ))}
+                  </span>
+                  <span className="by-text">
+                    <b>{n}</b>
+                    <small>{n === 0 ? 'monte vazio' : mustDraw ? 'clique p/ comprar' : n === 1 ? 'peça no monte' : 'peças no monte'}</small>
+                  </span>
+                </button>
+              );
+            })()}
           </div>
 
           <div className={`my-area ${myTurn ? 'my-turn' : ''}`}>
