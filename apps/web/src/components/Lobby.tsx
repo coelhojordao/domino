@@ -148,11 +148,11 @@ export function Lobby({ onPlay, onOnline, error }: {
         <div className="field">
           <span>Pontuação</span>
           <Seg<Scoring> value={config.scoring} onChange={(scoring) => set({ scoring, target: defaultTarget(scoring) })} options={[
-            { v: 'batidas', label: 'Por batida', hint: 'Simples 1 · Carroça 2 · Lá-e-lô 3 · Cruzada 4' },
+            { v: 'batidas', label: 'Por batida', hint: 'Simples 1 · Carroça 2 · Lá-e-lô 2 · Cruzada 4' },
             { v: 'pontos', label: 'Soma das peças', hint: 'Quem bate leva a soma das peças dos adversários' },
           ]} />
           <small>{config.scoring === 'batidas'
-            ? 'Simples 1 · Carroça 2 · Lá-e-lô 3 · Cruzada 4 · Trancado 1'
+            ? 'Simples 1 · Carroça 2 · Lá-e-lô 2 · Cruzada 4 · Trancado 1'
             : 'Quem bate soma os pontos das peças que sobraram com os adversários'}</small>
         </div>
 

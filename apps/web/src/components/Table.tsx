@@ -50,11 +50,16 @@ function Ring({ deadline, total, active }: { deadline: number | null; total: num
     return <svg className="ring spin" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" strokeDasharray={`${C * 0.25} ${C}`} /></svg>;
   }
   const frac = Math.max(0, deadline - now) / (total * 1000);
+  const secs = Math.max(0, Math.ceil((deadline - now) / 1000));
   return (
-    <svg className={`ring ${frac < 0.25 ? 'hurry' : ''}`} viewBox="0 0 64 64">
-      <circle cx="32" cy="32" r="30" className="ring-bg" />
-      <circle cx="32" cy="32" r="30" strokeDasharray={`${C * frac} ${C}`} transform="rotate(-90 32 32)" />
-    </svg>
+    <>
+      <svg className={`ring ${frac < 0.25 ? 'hurry' : ''}`} viewBox="0 0 64 64">
+        <circle cx="32" cy="32" r="30" className="ring-bg" />
+        <circle cx="32" cy="32" r="30" strokeDasharray={`${C * frac} ${C}`} transform="rotate(-90 32 32)" />
+      </svg>
+      {/* segundos restantes, visíveis para todos na mesa */}
+      <span className={`ring-secs ${frac < 0.25 ? 'hurry' : ''}`} key={secs <= 5 ? secs : 'n'}>{secs}</span>
+    </>
   );
 }
 
@@ -71,7 +76,7 @@ function SeatCard({ game, seat, pos, active, deadline, bubble, me, mySeat, offli
         <div className={`avatar t${s.team}`}>
           {emoji ? <span className="av-emoji">{emoji}</span> : s.isBot ? <Icon name="bot" size={22} /> : s.name.slice(0, 1).toUpperCase()}
         </div>
-        <Ring deadline={me ? deadline : null} total={game.config.turnSeconds} active={active} />
+        <Ring deadline={deadline} total={game.config.turnSeconds} active={active} />
         {bubble && <div className={`bubble from-${pos}`} key={bubble}>{bubble}</div>}
       </div>
       <div className="seat-info">
@@ -270,7 +275,7 @@ export function Table({ ctrl, onExit, roomCode }: { ctrl: GameCtrl; onExit: () =
         <div className="table-col">
           <div className={`felt seats-${game.seats.length}`} ref={feltRef}>
             {game.seats.map((_, i) => i === me ? null : (
-              <SeatCard key={i} game={game} seat={i} pos={pos[i]} deadline={null} bubble={bubbleFor(i)} mySeat={me} offline={ctrl.offline[i]} avatar={ctrl.avatars[i]}
+              <SeatCard key={i} game={game} seat={i} pos={pos[i]} deadline={deadline} bubble={bubbleFor(i)} mySeat={me} offline={ctrl.offline[i]} avatar={ctrl.avatars[i]}
                 active={game.current === i && game.status === 'playing'} />
             ))}
             <div className="board-area">
